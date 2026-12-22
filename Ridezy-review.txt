@@ -1,0 +1,37 @@
+RIDEZY - PRELIMINARY CODE REVIEW
+20 December 2026
+
+Scope: static review of selected files in the manually copied project.
+Findings are not yet reproduced, fixed or a full audit; no build was tested.
+
+1. HIGH - Seat allocation race (src/lib/server-fns.js:432-454)
+Reads seats then writes ride and booking separately. Concurrent accepts can oversubscribe; a failed second write can consume a seat.
+Fix: conditional transaction and idempotent retry. Test simultaneous accepts and interrupted writes.
+
+2. HIGH - Invalid booking transitions (server-fns.js:442-446). Decline can override an accepted booking without restoring its seat; accept also does not require pending status.
+Fix: enforce state transitions server-side; restore a seat once in an atomic cancellation. Test stale and repeated requests.
+
+3. HIGH - Payment can be falsely shown as settled (server-fns.js:547-563; BookedRideCard.jsx:~170, 185-191). Either party can mark paid without provider verification.
+Fix: label this as self-reported; only mark verified after trusted payment confirmation. Test false, repeated and unauthorized settlement attempts.
+
+4. HIGH - Unsafe QR defaults and disclosure (UpiQrModal.jsx:5-10; BookedRideCard.jsx:298-305).
+Missing UPI ID falls back to ridezy@upi and amount to zero. The QR URL sends payee details and amount to api.qrserver.com.
+Fix: validate the intended payee and positive amount; block payment when missing. Generate QR locally.
+Test missing/invalid values and inspect network requests for payment data.
+
+5. MEDIUM - Completed rides counted on acceptance (server-fns.js:456-460), even if the ride never occurs.
+Fix: update counters once on verified completion, not acceptance. Test cancellation, no-show and repeated completion.
+
+PREVIEW BLOCKER: Active vite.config.js is still the React starter; the copied app uses TanStack Start and Base44 services.
+
+DESIGN REVIEW - Base44 preview in desktop, narrow and phone modes; not an Amplify build.
+Visual review only; no submissions or formal accessibility audit. Strengths: clear branding, fare/CTA hierarchy and Trips empty state.
+
+1. HIGH - A large hero and collapsed filters bury search and results. Surface route/date fields earlier.
+2. HIGH - Narrow preview: nav labels wrap and filter placeholders clip. Stack fields and simplify navigation.
+3. MEDIUM - Pale metadata and tiny time chips may be hard to read or tap. Check contrast, target  size, keyboard access and focus indicators against WCAG.
+4. MEDIUM - Offer shows One-Time/Custom selected while Repeat weekly appears later; clarify how these choices interact and summarize the selected schedule.
+5. MEDIUM - ₹30 shown at 0 km. Explain minimum fare or wait for a valid route.
+6. MEDIUM - Phone week strip clips selected Sunday. Keep it visible and test scrolling.
+
+Next: test on devices, with keyboard and screen reader, before changes.

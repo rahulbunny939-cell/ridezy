@@ -1,0 +1,25 @@
+body .place-panel {
+  z-index: 110; width: min(max(340px, var(--radix-popover-trigger-width)), 100vw - 24px);
+  max-height: min(420px, var(--radix-popover-content-available-height));
+  overflow-y: auto; overscroll-behavior: contain; background: var(--paper);
+  color: var(--ink); border: 1px solid var(--rule); border-radius: 18px;
+  padding: 10px; box-shadow: 0 12px 36px #102e2924; font-size: 14px;
+}
+.place-panel button {display:flex;align-items:center;gap:9px;text-align:left;border-radius:10px;min-height:42px;padding:8px}
+.place-panel button:hover,.place-panel button:focus-visible {background:var(--wash);color:var(--jade)}
+.place-panel svg {color:var(--jade);width:17px;height:17px;flex:none}
+.place-tools,.place-saved {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.place-tools button {background:var(--wash);color:var(--jade);font-size:12px;font-weight:650;justify-content:center;flex-direction:column;gap:4px;padding:9px 0}
+.place-saved {grid-template-columns:repeat(2,minmax(0,1fr));margin-block:9px}
+.place-saved>div {display:flex;border:1px solid var(--rule);border-radius:12px}
+.place-saved button:first-child {flex:1;min-width:0;font-weight:650}
+.place-saved span {min-width:0}
+.place-panel small {display:block;font-size:12px;color:var(--hint);font-weight:450;line-height:1.45}
+.place-saved small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.place-title,.place-panel p {font-size:12px;color:var(--hint);padding:8px}
+.place-title {display:flex;align-items:center;justify-content:space-between;font-weight:700;padding-block:0}
+.place-title button,.place-panel a {color:var(--jade)}
+.place-row {width:100%;font-weight:600;overflow-wrap:anywhere}
+.place-panel p:last-child {font-size:11px;border-top:1px solid var(--rule);margin-top:6px}
+.rz-search {margin-bottom:42px}
+@media(max-width:800px){.rz-search{margin-bottom:25px}}

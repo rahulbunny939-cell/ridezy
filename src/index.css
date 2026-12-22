@@ -1,0 +1,113 @@
+@config "../tailwind.config.js";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 150 20% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 161 100% 26%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 152 40% 96%;
+    --secondary-foreground: 222 40% 18%;
+    --muted: 152 30% 96%;
+    --muted-foreground: 215 16% 46%;
+    --accent: 152 88% 95%;
+    --accent-foreground: 152 80% 25%;
+    --destructive: 0 72% 48%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 152 30% 90%;
+    --input: 152 30% 88%;
+    --ring: 152 84% 39%;
+    --chart-1: 152 84% 39%;
+    --chart-2: 142 76% 36%;
+    --chart-3: 215 32% 30%;
+    --chart-4: 43 74% 60%;
+    --chart-5: 27 80% 60%;
+    --radius: 1rem;
+    --font-heading: "Sora", ui-sans-serif, system-ui, sans-serif;
+    --font-body: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+    --font-display: "Sora", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sidebar-background: 150 60% 98%;
+    --sidebar-foreground: 222 40% 20%;
+    --sidebar-primary: 152 84% 39%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 152 88% 95%;
+    --sidebar-accent-foreground: 152 80% 25%;
+    --sidebar-border: 152 30% 90%;
+    --sidebar-ring: 152 84% 39%;
+  }
+
+  .dark {
+    --background: 160 30% 10%;
+    --foreground: 150 30% 96%;
+    --card: 160 28% 13%;
+    --card-foreground: 150 30% 96%;
+    --popover: 160 28% 13%;
+    --popover-foreground: 150 30% 96%;
+    --primary: 152 70% 50%;
+    --primary-foreground: 160 30% 10%;
+    --secondary: 160 25% 18%;
+    --secondary-foreground: 150 30% 96%;
+    --muted: 160 25% 18%;
+    --muted-foreground: 152 15% 65%;
+    --accent: 160 25% 20%;
+    --accent-foreground: 150 30% 96%;
+    --destructive: 0 62.8% 40%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 160 20% 22%;
+    --input: 160 20% 22%;
+    --ring: 152 70% 50%;
+  }
+}
+
+@layer base {
+  * {
+    border-color: hsl(var(--border));
+    outline-color: hsl(var(--ring) / 0.5);
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  /* iOS Safari: prevent auto-zoom on input focus (min 16px on mobile). */
+  @media (max-width: 768px) {
+    input, select, textarea {
+      font-size: 16px !important;
+    }
+  }
+
+  /* Notch / home-indicator safe-area helpers. */
+  .safe-top { padding-top: env(safe-area-inset-top); }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+
+  body {
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+
+  }
+
+  h1, h2, h3 {
+    font-family: var(--font-heading);
+  }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
