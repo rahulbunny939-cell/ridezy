@@ -1,3 +1,4 @@
+import { segmentQuote } from "@/lib/ride-segments";
 import { useState } from "react";
 import { BadgeCheck, Bike, CalendarDays, Car, Clock, Flag, HardHat, QrCode, ShieldAlert, Users, XCircle } from "lucide-react";
 import { formatRideDate, formatTime, initials } from "@/lib/format";
@@ -42,6 +43,9 @@ export default function OfferedRideCard({
 
   return (
     <article className="rounded-[24px] border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      {requests.filter(r => r.status === "accepted").map(r => (
+        <TripChat key={r.id} bookingId={r.id} rideId={ride.id} otherName={r.rider_name} />
+      ))}
       {plan && (
         <div className="mb-4">
           <RidePlanCard plan={plan} hasPhoto={hasPhoto} onEdit={() => setShowEdit(true)} />
@@ -82,7 +86,7 @@ export default function OfferedRideCard({
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Users className="h-3.5 w-3.5 text-slate-400" />
-              {seatsLeft} of {ride.seats_total} seats left
+              {seatsLeft} of {ride.seats_total} seats left{ride.route_stops?.length > 2 ? " on available sections" : ""}
             </span>
           </div>
         </div>
@@ -91,6 +95,19 @@ export default function OfferedRideCard({
           <p className="mt-1 text-[10px] uppercase tracking-[0.12em] text-slate-400">direct fare</p>
         </div>
       </div>
+
+      {ride.route_stops?.length > 2 && (
+        <details className="rz-fare-summary mt-3 rounded-xl px-3 py-2 text-sm">
+          <summary className="cursor-pointer py-1 font-semibold">Seats by section</summary>
+          {ride.route_stops.slice(0,-1).map((stop,i) => {
+            const leg = segmentQuote(ride,i,i+1);
+            return <div key={i} className="flex items-center justify-between gap-2 border-t py-2 text-xs">
+              <span>{stop.label} &rarr; {leg.drop}</span>
+              <strong className="shrink-0">{leg.seats ? leg.seats + " left" : "Full"}</strong>
+            </div>;
+          })}
+        </details>
+      )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <CalendarSync ride={ride} pickupJunction={ride.from_location} />
@@ -131,7 +148,7 @@ export default function OfferedRideCard({
                         </p>
                         <p className="truncate text-[11px] text-slate-500">{request.rider_office || "Commuter"}</p>
                         {request.pickup_junction && (
-                          <p className="truncate text-[11px] text-emerald-700">Pickup: {request.pickup_junction}</p>
+                          <p className="break-words text-xs font-medium text-emerald-700">{request.pickup_junction} &rarr; {request.to_location || ride.to_location} &middot; &#8377;{request.price_per_seat}</p>
                         )}
                         <div className="mt-1">
                           <TrustScore
@@ -184,7 +201,7 @@ export default function OfferedRideCard({
                         booking={{ id: request.id, heading: request.heading }}
                         coords={{ start: { lat: ride.start_lat, lng: ride.start_lng }, end: { lat: ride.end_lat, lng: ride.end_lng } }}
                         pickupLabel={request.pickup_junction || ride.from_location}
-                        dropLabel={ride.to_location}
+                        dropLabel={request.to_location || ride.to_location}
                       />
                       {settled ? (
                         <p className="rounded-xl bg-emerald-50 px-3 py-2 text-[11.5px] font-medium text-emerald-800 ring-1 ring-emerald-100">
@@ -309,11 +326,6 @@ export default function OfferedRideCard({
                           Emergency SOS
                         </button>
                       </div>
-                      <TripChat
-                        bookingId={request.id}
-                        otherName={request.rider_name}
-                        otherVerified={request.rider_verified}
-                      />
                     </div>
                   )}
                 </li>

@@ -22,6 +22,7 @@ export default function ProfileForm({ profile, fallbackName }) {
   const [pendingPhone, setPendingPhone] = useState("");
   const [form, setForm] = useState({
     name: profile?.name || fallbackName || "",
+    share_direct_calls: profile?.share_direct_calls === true,
     phone: profile?.phone || "",
     gender: profile?.gender || "",
     office_name: profile?.office_name || "",
@@ -37,7 +38,7 @@ export default function ProfileForm({ profile, fallbackName }) {
   });
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
 
-  const mobileVerified = Boolean(profile?.mobile_verified);
+  const mobileVerified = Boolean(profile?.mobile_verified && profile.phone === form.phone);
   const verificationStatus = profile?.verification_status || "unverified";
   const genderVerified = Boolean(profile?.gender_verified);
 
@@ -156,14 +157,17 @@ export default function ProfileForm({ profile, fallbackName }) {
             <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">Phone number</Label>
             <Input
               value={form.phone}
-              onChange={(e) => set({ phone: e.target.value })}
+              onChange={(e) => set({ phone: e.target.value, share_direct_calls: false })}
               placeholder="98765 43210"
               inputMode="tel"
               className={FIELD}
             />
-            <p className="text-[10.5px] text-slate-400">
-              Kept private — used only by Ridezy Privacy Relay for masked calls, never shown to others.
-            </p>
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-emerald-50 p-3 text-sm font-medium text-emerald-950">
+              <input type="checkbox" role="switch" className="mt-1 h-5 w-5 shrink-0 accent-emerald-700"
+                checked={form.share_direct_calls} onChange={e => set({ share_direct_calls: e.target.checked })} />
+              Share my phone number for direct calls with confirmed co-riders
+            </label>
+            <p className="text-xs text-slate-500">Save to apply. Direct calls require a verified phone and are always off for Women-Only rides.</p>
           </div>
           <div className="space-y-1.5">
             <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">Gender</Label>

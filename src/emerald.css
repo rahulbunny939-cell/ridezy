@@ -247,3 +247,17 @@ body .rz-calendar,body .rz-clock{background:var(--paper);color:var(--ink);border
   .rz-offer-form [data-step] label { overflow-wrap: anywhere; }
   .rz-offer-form [data-step] > label { padding: 12px; }
 }
+
+.rz-fare-adjust {border:1px solid var(--rule);color:var(--ink)}
+.rz-fare-summary {background:var(--wash);color:var(--ink);border:1px solid var(--rule)}
+.rz-fare-summary strong {color:var(--jade)}
+.rz-fare-summary .rz-breakdown {color:var(--hint);border-color:var(--rule)}
+.rz-fare-adjust {display:grid;place-items:center;flex:none;min-height:48px;padding:0 12px;border-radius:12px;background:var(--wash);color:var(--jade);font-size:14px;font-weight:650}
+.rz-fare-adjust:disabled {opacity:.4}
+.rz-fare-adjust:enabled:active {background:var(--jade);color:var(--paper)}
+
+.leaflet-container .leaflet-tooltip.rz-stop-number {
+  background:transparent;border:none;box-shadow:none;padding:0;pointer-events:none;
+  font:700 13px/1 system-ui,sans-serif;
+}
+.leaflet-container .rz-stop-number::before {display:none}

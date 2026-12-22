@@ -18,7 +18,7 @@ test("server checks the selected route even when the client understates distance
     ok: true, json: async () => ({ routes: [{ distance: 65001 }, { distance: 65000 }] }),
   }));
   assert.equal((await verifyCommute({ ...trip, route_distance_km: 10 })).reason, "city_limit");
-  assert.deepEqual(await verifyCommute({ ...trip, route_index: 1 }), { reason: null, distance: 65 });
+  assert.deepEqual(await verifyCommute({ ...trip, route_index: 1 }), { reason: null, distance: 65, metres: 65000, geometry: [] });
   assert.equal((await verifyCommute({ ...trip, route_index: 2 })).reason, "no_route");
 });
 

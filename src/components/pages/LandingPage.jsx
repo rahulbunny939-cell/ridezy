@@ -1,3 +1,7 @@
+import { useServerFn } from '@tanstack/react-start';
+import { useMutation } from '@tanstack/react-query';
+import { publicSearch } from '@/lib/server-fns';
+import { indiaTime } from '@/lib/departure';
 import { createElement, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { ArrowRight, ArrowRightLeft, Building2, Search, Route, ArrowUp, Mail, Wallet, Users, PlusCircle, Menu, X } from 'lucide-react';
@@ -19,14 +23,18 @@ export default function LandingPage(){
   const [from,setFrom]=useState('');
   const [to,setTo]=useState('');
   const [date,setDate]=useState('');
-  const now=new Date();
-  const today=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  const today=indiaTime().date;
+  const find=useServerFn(publicSearch);
+  const results=useMutation({mutationFn: data => find({data})});
   function submit(e){
     e.preventDefault();
     if (!from.trim() || !to.trim()) return;
-    try {sessionStorage.setItem('ridezy-search',JSON.stringify({from:from.trim(),to:to.trim(),date:date||today,mode}))}
-    catch { /* search fields also available on the feed */ }
-    navigate({to:'/find'});
+    results.mutate({from:from.trim(),to:to.trim(),date:date||today,mode});
+  }
+  function book(rideId){
+    try {sessionStorage.setItem('ridezy-search',JSON.stringify({...results.variables,rideId}))}
+    catch { /* Visitors can repeat their search after login. */ }
+    navigate({to:'/login',search:{returnTo:'/find'}});
   }
   return <div className="rz-public" id="top">
     <header className="rz-nav"><div className="rz-wrap">
@@ -60,6 +68,21 @@ export default function LandingPage(){
             <button className="rz-btn"><Search size={19}/>Search rides</button>
           </div>
         </form>
+        <div aria-live="polite" className="my-5">
+          {results.isPending && <p>Finding rides...</p>}
+          {results.isError && <p>Couldn't load rides. Please search again.</p>}
+          {results.isSuccess && <>
+            <h2 className="text-lg font-semibold">{results.variables.from} &rarr; {results.variables.to}</h2>
+            <p className="mb-3 text-sm">{results.variables.date} &middot; {results.variables.mode === 'commute' ? 'City Commute' : 'Intercity'}</p>
+            {!results.data.length && <p>No available rides match this search. Try another date or nearby location.</p>}
+            {results.data.map(ride => <article key={ride.id} className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4">
+              <div><strong>{ride.time} IST &middot; {ride.vehicle}</strong>
+                <p>{ride.seats} {ride.seats === 1 ? 'seat' : 'seats'} available &middot; &#8377;{ride.price} per seat</p>
+              </div>
+              <button type="button" className="rz-btn" onClick={()=>book(ride.id)}>Log in to book</button>
+            </article>)}
+          </>}
+        </div>
 
       </div>
       <section id="how" className="rz-how">

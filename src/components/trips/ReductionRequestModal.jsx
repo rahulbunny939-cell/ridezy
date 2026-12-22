@@ -1,3 +1,4 @@
+import { reductionFloor } from "@/lib/ride-pricing";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -7,11 +8,7 @@ import { requestReduction } from "@/lib/server-fns";
 
 export default function ReductionRequestModal({ booking, onClose }) {
   const posted = Number(booking.price_per_seat) || 0;
-  const dist = Number(booking.route_distance_km) || 0;
-  const floor = Math.max(
-    Math.round(posted * 0.72),
-    Math.round(dist * (booking.vehicle_type === "Car" ? 3.5 : 2.5)),
-  );
+  const floor = reductionFloor(booking);
   const [amount, setAmount] = useState(floor);
   const request = useServerFn(requestReduction);
   const queryClient = useQueryClient();
@@ -39,7 +36,7 @@ export default function ReductionRequestModal({ booking, onClose }) {
     const steps = 4;
     for (let i = 0; i <= steps; i++) {
       const a = Math.round(floor + ((posted - floor) * i) / steps);
-      if (!pills.includes(a) && a >= floor && a <= posted) pills.push(a);
+      if (!pills.includes(a) && a >= floor && a < posted) pills.push(a);
     }
   } else {
     pills.push(posted);
@@ -97,7 +94,7 @@ export default function ReductionRequestModal({ booking, onClose }) {
           </p>
           <button
             type="submit"
-            disabled={mutation.isPending}
+            disabled={mutation.isPending || amount >= posted}
             className="w-full rounded-2xl bg-emerald-600 py-3.5 font-heading text-[14px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
           >
             {mutation.isPending ? "Sending…" : `Request ₹${amount}`}

@@ -1,5 +1,7 @@
+import { orderedStops, segmentQuote, matchStops } from "./ride-segments.js";
+import { RATES, validRate, pricingFields, reductionFloor } from "./ride-pricing.js";
 import { haversineKm } from "./city-limit.js";
-import { getRoadRoutes, verifyCommute } from "./road-routes.server.js";
+import { getRoadRoutes, verifyRoute, verifyCommute } from "./road-routes.server.js";
 import { canDepart } from "./departure";
 import { normalizePlate, plateHint, validateRC } from "./indian-docs";
 import { createServerFn } from "@tanstack/react-start";
@@ -76,6 +78,16 @@ const refreshTrust = async (db, userId) => {
   } catch {}
 };
 
+export const publicSearch = createServerFn({ method: "POST" })
+  .validator(z.object({
+    mode: z.enum(["commute", "intercity"]), date: z.string().date(),
+    from: z.string().trim().min(1).max(80), to: z.string().trim().min(1).max(80),
+  }))
+  .handler(async ({ data }) => {
+    const { searchPublicRides } = await import("./database.server");
+    return searchPublicRides(data);
+  });
+
 export const listRides = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(
@@ -140,7 +152,8 @@ export const listRides = createServerFn({ method: "POST" })
     if (fromQ || toQ) {
       items = items.filter((r) => hitFrom(r) && hitTo(r));
     }
-    return items.slice(0, 20).map(({ number_plate, ...rest }) => rest);
+    return items.filter(r => !r.route_stops || !fromQ || !toQ || matchStops(r,fromQ,toQ) ||
+      (!hitText(toQ,r.to_location,r.route_landmarks) && hitTo(r))).slice(0, 20).map(({ number_plate, ...rest }) => rest);
   });
 
 export const createRide = createServerFn({ method: "POST" })
@@ -157,16 +170,16 @@ export const createRide = createServerFn({ method: "POST" })
       to_location: z.string().min(2).max(90),
       date: z.string().date(),
       departure_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-      seats: z.number().int().min(1).max(4),
-      price_per_seat: z.number().min(0).max(50000),
-      route_landmarks: z.string().max(1000).optional(),
+      seats: z.number().int().min(1).max(RATES.Car.maxSeats),
+      rate_per_km: z.number(),
+      price_per_seat: z.number().int().min(0).max(50000),
+      stops: z.array(z.object({ label: z.string().trim().min(1).max(160), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) })).max(20).default([]),
       route_index: z.number().int().min(0).max(2).default(0),
       route_distance_km: z.number().min(0).max(2000).optional(),
       start_lat: z.number().min(-90).max(90).optional(),
       start_lng: z.number().min(-180).max(180).optional(),
       end_lat: z.number().min(-90).max(90).optional(),
       end_lng: z.number().min(-180).max(180).optional(),
-      peak_boost: z.boolean().optional(),
       recurring: z.boolean().optional(),
       plan_type: z.enum(["daily_commute", "one_time"]).optional(),
       women_only: z.boolean(),
@@ -179,7 +192,7 @@ export const createRide = createServerFn({ method: "POST" })
     const scoped = context.scoped;
     const user = context.user;
     const profile = first(await scoped.entities.Profile.filter({ user_id: user.id }));
-    const seats = data.vehicle_type === "Bike" ? 1 : Math.min(4, Math.max(1, Math.round(data.seats)));
+    const seats = data.vehicle_type === "Bike" ? 1 : data.seats;
 
     if (user.role !== "admin" && profile?.verification_status !== "verified") return { status: "unverified" };
 
@@ -193,10 +206,16 @@ export const createRide = createServerFn({ method: "POST" })
     const driverLow = lowCancellation(completed, cancellations);
 
     const hostName = profile?.name || user.full_name || "Commuter";
-    const check = data.trip_type === "commute" ? await verifyCommute(data) : null;
+    const check = await verifyRoute(data, data.trip_type);
     if (check?.reason) return { status: check.reason };
-    const dist = check?.distance ?? (Number(data.route_distance_km) || 0);
+    const dist = check.distance;
+    const pricing = pricingFields(dist, data.rate_per_km, seats, data.vehicle_type);
+    if (!pricing || pricing.price_per_seat !== data.price_per_seat || dist !== data.route_distance_km)
+      return { status: "fare_changed" };
+    const stops = orderedStops({ geometry: check.geometry, distance_m: check.metres }, data.from_location, data.to_location, data.stops);
+    if (!stops) return { status: "invalid_stops" };
     const base = {
+      route_stops: stops,
       trip_type: data.trip_type,
       route_type: data.trip_type,
       plan_type: data.plan_type === "daily_commute" ? "daily_commute" : "one_time",
@@ -215,11 +234,11 @@ export const createRide = createServerFn({ method: "POST" })
       seats_total: seats,
       seats_available: seats,
       available_seats: seats,
-      price_per_seat: Math.round(data.price_per_seat),
-      route_landmarks: data.route_landmarks?.trim() || "",
+      ...pricing,
+      route_landmarks: stops.slice(1,-1).map(p => p.label).join(", "),
       route_distance_km: dist,
       distance_km: dist,
-      peak_boost: Boolean(data.peak_boost),
+      peak_boost: false,
       women_only: data.women_only,
       office_only: data.office_only,
       allow_flexible: Boolean(data.allow_flexible),
@@ -269,7 +288,7 @@ export const createRide = createServerFn({ method: "POST" })
 
 export const requestSeat = createServerFn({ method: "POST" })
   .middleware([requireUser])
-  .validator(z.object({ ride_id: z.string().min(1), pickup_junction: z.string().min(1).max(120) }))
+  .validator(z.object({ ride_id: z.string().min(1), pickup_junction: z.string().min(1).max(120).optional(), pickup_index: z.number().int().optional(), drop_index: z.number().int().optional(), expected_price: z.number().int().optional() }))
   .handler(async ({ data, context }) => {
     const scoped = context.scoped;
     const user = context.user;
@@ -286,6 +305,11 @@ export const requestSeat = createServerFn({ method: "POST" })
     if (ride.women_only && !(profile?.gender === "female" && profile?.gender_verified === true))
       return { status: "women_only" };
 
+    if (ride.office_only && (!profile?.office_name?.trim() || profile.office_name.trim().toLowerCase() !== ride.driver_office?.trim().toLowerCase())) return {status:"restricted"};
+    const segment = segmentQuote(ride, data.pickup_index, data.drop_index);
+    if (ride.route_stops && (!segment || data.expected_price !== segment.price)) return { status: "invalid_stops" };
+    if (segment && segment.seats < 1) return { status: "full" };
+    if (!segment && !data.pickup_junction?.trim()) return {status:"invalid_stops"};
     const existing = await db.entities.Booking.filter({ ride_id: ride.id, created_by_id: user.id });
     if (existing.some((b) => b.status === "pending" || b.status === "accepted")) return { status: "exists" };
 
@@ -296,27 +320,28 @@ export const requestSeat = createServerFn({ method: "POST" })
       rider_name: profile?.name || user.full_name || "Commuter",
       rider_office: profile?.office_name || "",
       rider_verified: profile?.verification_status === "verified",
-      pickup_junction: data.pickup_junction.trim(),
+      pickup_junction: segment?.pickup ?? data.pickup_junction.trim(),
+      ...(segment && { pickup_index:data.pickup_index, drop_index:data.drop_index, segment_metres:segment.metres, minimum_fare:segment.minimum }),
       late_fee: 0,
       payment_status: "unpaid",
       payment_method: "",
       start_pin: "",
       status: "pending",
       trip_type: ride.trip_type,
-      from_location: ride.from_location,
-      to_location: ride.to_location,
+      from_location: segment?.pickup ?? ride.from_location,
+      to_location: segment?.drop ?? ride.to_location,
       date: ride.date,
       departure_time: ride.departure_time,
       vehicle_type: ride.vehicle_type,
       vehicle_model: ride.vehicle_model,
-      price_per_seat: ride.price_per_seat,
+      price_per_seat: segment?.price ?? ride.price_per_seat,
     });
 
     const riderFirst = (profile?.name || user.full_name || "Rider").split(" ")[0];
     await notify(db, {
       userId: ride.created_by_id,
       title: "New seat request",
-      body: `New seat request from ${riderFirst} at ${data.pickup_junction.trim()} for ${ride.from_location} → ${ride.to_location} on ${ride.date}.`,
+      body: `New seat request from ${riderFirst} at ${booking.pickup_junction} to ${booking.to_location} for INR ${booking.price_per_seat}.`,
       bookingId: booking.id,
       rideId: ride.id,
     });
@@ -387,6 +412,9 @@ export const getMyTrips = createServerFn({ method: "POST" })
               rider_office: b.rider_office,
               rider_verified: b.rider_verified,
               pickup_junction: b.pickup_junction,
+              to_location: b.to_location,
+              price_per_seat: b.price_per_seat,
+              segment_metres: b.segment_metres,
               status: b.status,
               ride_status: b.ride_status || "scheduled",
               late_fee: Number(b.late_fee) || 0,
@@ -422,7 +450,8 @@ export const getMyTrips = createServerFn({ method: "POST" })
           vehicle_color: r?.vehicle_color || "",
           helmet_option: r?.helmet_option || "",
           allow_flexible: r?.allow_flexible === true,
-          route_distance_km: Number(r?.route_distance_km) || 0,
+          minimum_fare: b.minimum_fare ?? r?.minimum_fare,
+          route_distance_km: b.segment_metres ? b.segment_metres / 1000 : Number(r?.route_distance_km) || 0,
           start_lat: r?.start_lat ?? null,
           start_lng: r?.start_lng ?? null,
           end_lat: r?.end_lat ?? null,
@@ -448,18 +477,32 @@ export const respondToBooking = createServerFn({ method: "POST" })
     if (!ride || ride.created_by_id !== context.user.id) return { ok: false, reason: "forbidden" };
 
     if (data.action === "decline") {
+      if (ride.route_stops) {
+        const reason = await context.changeSegment(ride, "decline", booking);
+        return {ok:reason === "ok",reason};
+      }
+      if (booking.status !== "pending") return {ok:false,reason:"closed"};
       await db.entities.Booking.update(booking.id, { status: "declined" });
       return { ok: true };
     }
     if (booking.status === "accepted") return { ok: true };
 
-    const seats = Number(ride.seats_available ?? 0);
-    if (seats < 1) return { ok: false, reason: "full" };
-
-    const left = seats - 1;
     const pin = genPin();
-    await db.entities.Ride.update(ride.id, { seats_available: left, available_seats: left, status: left === 0 ? "full" : "active" });
-    await db.entities.Booking.update(booking.id, { status: "accepted", start_pin: pin, number_plate: ride.number_plate || "" });
+    let left;
+    if (ride.route_stops) {
+      const segment = segmentQuote(ride, booking.pickup_index, booking.drop_index);
+      if (!segment || booking.price_per_seat !== segment.price) return {ok:false,reason:"invalid_stops"};
+      const reason = await context.changeSegment(ride, "accept", booking, pin);
+      if (reason !== "ok") return {ok:false,reason};
+      left = (await db.entities.Ride.get(ride.id)).seats_available;
+    } else {
+      const seats = Number(ride.seats_available ?? 0);
+      if (booking.status !== "pending" || seats < 1 || await db.entities.Booking.count({ride_id:ride.id,status:"accepted"}) >= ride.seats_total)
+        return {ok:false,reason:"full"};
+      left = seats - 1;
+      await db.entities.Ride.update(ride.id, {seats_available:left,available_seats:left,status:left ? "active":"full"});
+      await db.entities.Booking.update(booking.id, {status:"accepted",start_pin:pin,number_plate:ride.number_plate || ""});
+    }
 
     // Trust: completed rides go up for both parties.
     await db.entities.Profile.updateMany({ user_id: ride.created_by_id }, { $inc: { completed_rides: 1 } });
@@ -471,7 +514,7 @@ export const respondToBooking = createServerFn({ method: "POST" })
     await notify(db, {
       userId: booking.created_by_id,
       title: "Ride Confirmed!",
-      body: `Ride Confirmed! Meet at ${pickup} • Start PIN: ${pin}. ${ride.driver_name} accepted your seat to ${ride.to_location}.`,
+      body: `Ride Confirmed! Meet at ${pickup} • Start PIN: ${pin}. ${ride.driver_name} accepted your seat to ${booking.to_location}.`,
       bookingId: booking.id,
       rideId: ride.id,
       email: true,
@@ -495,14 +538,19 @@ export const cancelBooking = createServerFn({ method: "POST" })
     if (booking.status === "declined") return { ok: true };
 
     const wasAccepted = booking.status === "accepted";
-    await db.entities.Booking.update(booking.id, { status: "declined", cancelled_by: isDriver ? "driver" : "rider" });
-    if (wasAccepted) {
+    if (ride.route_stops) {
+      const reason = await context.changeSegment(ride, "cancel", booking);
+      if (reason !== "ok") return {ok:false, reason};
+    } else await db.entities.Booking.update(booking.id, { status: "declined", cancelled_by: isDriver ? "driver" : "rider" });
+    if (wasAccepted && !ride.route_stops) {
       const seats = Number(ride.seats_available ?? 0) + 1;
       await db.entities.Ride.update(ride.id, {
         seats_available: seats,
         available_seats: seats,
         status: seats <= 0 ? "full" : "active",
       });
+    }
+    if (wasAccepted) {
       await db.entities.Profile.updateMany({ user_id: user.id }, { $inc: { cancellations: 1 } });
       await refreshTrust(db, user.id);
     }
@@ -542,6 +590,10 @@ export const leaveWithoutPillion = createServerFn({ method: "POST" })
     const ride = await db.entities.Ride.get(booking.ride_id);
     if (!ride || ride.created_by_id !== context.user.id) return { ok: false, reason: "forbidden" };
     if (booking.status !== "accepted") return { ok: false, reason: "not_accepted" };
+    if (ride.route_stops) {
+      const reason = await context.changeSegment(ride, "cancel", booking);
+      return {ok:reason === "ok", reason};
+    }
     await db.entities.Booking.update(booking.id, { status: "declined", cancelled_by: "driver" });
     const seats = Number(ride.seats_available ?? 0) + 1;
     await db.entities.Ride.update(ride.id, {
@@ -671,6 +723,7 @@ export const saveProfile = createServerFn({ method: "POST" })
     z.object({
       name: z.string().min(2).max(60),
       phone: z.string().min(10).max(16),
+      share_direct_calls: z.boolean().default(false),
       gender: z.enum(["female", "male", "other", ""]),
       office_name: z.string().max(90).optional(),
       upi_id: z.string().max(80).optional(),
@@ -696,6 +749,7 @@ export const saveProfile = createServerFn({ method: "POST" })
       user_id: user.id,
       email: user.email || existing?.email || "",
       name: data.name.trim(),
+      share_direct_calls: data.share_direct_calls,
       phone: data.phone.replace(/[^\d+]/g, ""),
       gender: data.gender || existing?.gender || "",
       office_name: data.office_name?.trim() || "",
@@ -717,7 +771,6 @@ export const saveProfile = createServerFn({ method: "POST" })
       ? await scoped.entities.Profile.update(existing.id, payload)
       : await scoped.entities.Profile.create({
           ...payload,
-          mobile_verified: false,
           licence_verified: false,
           rc_verified: false,
           completed_rides: 0,
@@ -756,7 +809,7 @@ export const submitForVerification = createServerFn({ method: "POST" })
 
 export const sendChat = createServerFn({ method: "POST" })
   .middleware([requireUser])
-  .validator(z.object({ booking_id: z.string().min(1), text: z.string().min(1).max(1000) }))
+  .validator(z.object({ booking_id: z.string().min(1), text: z.string().trim().min(1).max(1000) }))
   .handler(async ({ data, context }) => {
     const db = context.db;
     const user = context.user;
@@ -858,6 +911,7 @@ export const startRide = createServerFn({ method: "POST" })
     const isDriver = booking.driver_id === context.user.id;
     const isRider = booking.created_by_id === context.user.id;
     if (!isDriver && !isRider) return { ok: false, reason: "forbidden" };
+    if (booking.ride_status === "completed" || booking.completed_at) return { ok: false, reason: "completed" };
     if (String(booking.start_pin || "") !== String(data.pin).trim()) return { ok: false, reason: "wrong_pin" };
     await db.entities.Booking.update(booking.id, { ride_status: "in_progress" });
     const otherId = isDriver ? booking.created_by_id : booking.driver_id;
@@ -882,7 +936,8 @@ export const endRide = createServerFn({ method: "POST" })
     const isDriver = booking.driver_id === context.user.id;
     const isRider = booking.created_by_id === context.user.id;
     if (!isDriver && !isRider) return { ok: false, reason: "forbidden" };
-    await db.entities.Booking.update(booking.id, { ride_status: "completed" });
+    if (booking.ride_status === "completed" || booking.completed_at) return { ok: true };
+    await db.entities.Booking.update(booking.id, { ride_status: "completed", completed_at: new Date().toISOString() });
     const otherId = isDriver ? booking.created_by_id : booking.driver_id;
     await notify(db, {
       userId: otherId,
@@ -908,7 +963,7 @@ export const osrmRoutes = createServerFn({ method: "POST" })
 // "Begumpet"… instead of every point collapsing to "Hyderabad".
 const pickWaypointLabel = (j) => {
   const addr = (j && j.address) || {};
-  const fields = ["suburb", "neighbourhood", "quarter", "road", "village", "city_district", "locality", "hamlet", "town"];
+  const fields = ["suburb", "neighbourhood", "quarter", "village", "locality", "hamlet", "town", "city_district", "road"];
   for (const f of fields) {
     const v = addr[f];
     if (v && String(v).trim()) return stripWardPrefix(String(v).trim());
@@ -926,11 +981,12 @@ export const reverseGeocodeBatch = createServerFn({ method: "POST" })
     const out = [];
     let idx = 0;
     for (const p of data.points) {
-      if (idx++ > 0) await new Promise((r) => setTimeout(r, 120)); // gentle spacing to avoid Nominatim 429s
+      if (idx++ > 0) await new Promise((r) => setTimeout(r, 1050)); // gentle spacing to avoid Nominatim 429s
       try {
         const url = `${NOMINATIM}/reverse?format=json&lat=${p.lat}&lon=${p.lng}&zoom=16&addressdetails=1`;
-        const res = await fetch(url, { headers: { "User-Agent": "Ridezy/1.0 (hello@ridezy.app)" } });
-        if (res.status === 429) continue; // rate limited — skip this waypoint, keep going
+        const res = await fetch(url, { signal: AbortSignal.timeout(3500), headers: { "User-Agent": "Ridezy/1.0 (hello@ridezy.app)" } });
+        if (res.status === 429) break;
+        if (!res.ok) continue;
         const j = await res.json();
         const label = pickWaypointLabel(j);
         if (!label || isGenericCity(label)) continue;
@@ -1295,9 +1351,11 @@ export const acceptPillionRequest = createServerFn({ method: "POST" })
 
     const profile = first(await db.entities.Profile.filter({ user_id: user.id }));
     const isBike = latest.vehicle_type === "Bike";
-    const seats = isBike ? 1 : 4;
+    const seats = isBike ? 1 : Math.min(RATES.Car.maxSeats, Number(latest.seats_total) || 1);
     const { reason, distance: dist } = await verifyCommute(req);
     if (reason) return { ok: false, reason };
+    const pricing = pricingFields(dist, validRate(latest.rate_per_km, latest.vehicle_type) ? latest.rate_per_km : RATES[latest.vehicle_type]?.initial, seats, latest.vehicle_type);
+    if (!pricing) return { ok: false, reason: "no_route" };
     const hostName = profile?.name || user.full_name || "Host";
     const ride = await scoped.entities.Ride.create({
       trip_type: "commute",
@@ -1319,7 +1377,7 @@ export const acceptPillionRequest = createServerFn({ method: "POST" })
       seats_total: seats,
       seats_available: seats,
       available_seats: seats,
-      price_per_seat: latest.price_per_seat || 0,
+      ...pricing,
       route_landmarks: "",
       route_distance_km: dist,
       distance_km: dist,
@@ -1346,7 +1404,7 @@ export const acceptPillionRequest = createServerFn({ method: "POST" })
 
     const pin = genPin();
     const pickup = req.pickup_junction || req.from_location;
-    const booking = await scoped.entities.Booking.create({
+    const booking = await context.createMatchedBooking(req, {
       ride_id: ride.id,
       driver_id: user.id,
       driver_name: hostName,
@@ -1430,11 +1488,10 @@ export const requestReduction = createServerFn({ method: "POST" })
     const existingPage = await db.entities.ReductionRequest.filter({ booking_id: booking.id, status: "pending" });
     if ((existingPage.items ?? existingPage).length) return { ok: false, reason: "exists" };
 
-    const posted = Number(ride.price_per_seat) || 0;
-    const dist = Number(ride.route_distance_km) || 0;
-    const floor = Math.max(Math.round(posted * 0.72), Math.round(dist * (ride.vehicle_type === "Car" ? 3.5 : 2.5)));
-    const requested = Math.max(Math.min(data.requested_amount, posted), floor);
-    if (requested < floor) return { ok: false, reason: "below_floor" };
+    const posted = Number(booking.price_per_seat) || 0;
+    const floor = reductionFloor(booking.segment_metres ? booking : ride);
+    const requested = data.requested_amount;
+    if (!Number.isInteger(requested) || requested >= posted || requested < floor) return { ok: false, reason: "below_floor" };
 
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
     await scoped.entities.ReductionRequest.create({
@@ -1501,6 +1558,11 @@ export const respondReduction = createServerFn({ method: "POST" })
       return { ok: false, reason: "host_cap" };
     }
 
+    const booked = await db.entities.Booking.get(red.booking_id);
+    if (booked?.status !== "accepted") return {ok:false,reason:"closed"};
+    const original = booked.segment_metres ? booked : await db.entities.Ride.get(red.ride_id);
+    if (!original || !Number.isInteger(red.requested_amount) || red.requested_amount < reductionFloor(original) ||
+        red.requested_amount >= original.price_per_seat) return { ok: false, reason: "invalid_amount" };
     await db.entities.Booking.update(red.booking_id, { price_per_seat: red.requested_amount });
     await db.entities.ReductionRequest.update(red.id, { status: "accepted", agreed_amount: red.requested_amount });
     await db.entities.Profile.updateMany({ user_id: user.id }, { $inc: { host_monthly_reductions_accepted: 1 } });
@@ -1553,7 +1615,7 @@ export const updateRide = createServerFn({ method: "POST" })
     z.object({
       ride_id: z.string().min(1),
       departure_time: z.string().max(10).optional(),
-      seats_available: z.number().int().min(0).max(8).optional(),
+      seats_available: z.number().int().min(0).max(RATES.Car.maxSeats).optional(),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -1563,8 +1625,12 @@ export const updateRide = createServerFn({ method: "POST" })
     if (ride.created_by_id !== context.user.id) return { ok: false, reason: "forbidden" };
     const patch = {};
     if (data.departure_time) patch.departure_time = data.departure_time;
-    if (typeof data.seats_available === "number") {
-      const seats = Math.max(0, Math.min(Number(ride.seats_total) || 8, data.seats_available));
+    if (ride.route_stops && typeof data.seats_available === "number" && data.seats_available !== ride.seats_available) {
+      const reason = await context.changeSegment(ride, "capacity", null, null, data.seats_available);
+      if (reason !== "ok") return {ok:false,reason};
+    } else if (!ride.route_stops && typeof data.seats_available === "number") {
+      const taken = await db.entities.Booking.count({ ride_id: ride.id, status: "accepted" });
+      const seats = Math.max(0, Math.min((Number(ride.seats_total) || 1) - taken, data.seats_available));
       patch.seats_available = seats;
       patch.available_seats = seats;
       patch.status = seats <= 0 ? "full" : "active";

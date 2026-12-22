@@ -23,6 +23,7 @@ export async function requireSignedIn({ context, location }) {
   // boundary, whose "Try again" asks the server again (a failed query caches nothing).
   const { user, error } = await context.queryClient.ensureQueryData(authQuery);
   if (user) return { user };
+  if (location.pathname === "/find") throw redirect({ to: "/", hash: "search", replace: true });
   // Thrown rather than returned so the children's loaders never run without a user.
   if (error?.type === "user_not_registered") throw new NotRegisteredError(error.message);
   // A document navigation on purpose: an app served behind the platform login gets the

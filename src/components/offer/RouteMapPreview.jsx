@@ -1,6 +1,6 @@
 import StreetTiles from "@/components/locations/StreetTiles";
 import { memo, useEffect } from "react";
-import { MapContainer, Polyline, CircleMarker, Popup, useMap } from "react-leaflet";
+import { MapContainer, Polyline, CircleMarker, Popup, Tooltip, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 
 // Recenter + fit the map to the selected route whenever it changes.
@@ -21,7 +21,7 @@ function FitController({ routes, selectedIndex }) {
  * Expects each route to carry `geometry` ([[lng, lat], ...]), `label`,
  * `distance_km`, `duration_min` and `road`.
  */
-function RouteMapPreview({ routes = [], selectedIndex = 0, onSelect, height = 240 }) {
+function RouteMapPreview({ routes = [], selectedIndex = 0, onSelect, stops = [], selectedStops = [], onToggleStop, height = 240 }) {
   if (!routes.length) return null;
   const sel = routes[selectedIndex] || routes[0];
   const toLatLng = (g) => (g || []).map(([lng, lat]) => [lat, lng]);
@@ -43,6 +43,16 @@ function RouteMapPreview({ routes = [], selectedIndex = 0, onSelect, height = 24
             }
           />
         ))}
+        {stops.map(stop => {
+          const active = selectedStops.includes(stop.id);
+          return <CircleMarker key={stop.id} center={[stop.lat,stop.lng]} radius={12}
+            eventHandlers={{ click: () => onToggleStop?.(stop.id) }}
+            pathOptions={{color:"#007e59", weight:2, fillColor:active ? "#007e59" : "#fff", fillOpacity:1}}>
+            <Tooltip permanent direction="center" className="rz-stop-number" opacity={1}>
+              <span style={{color:active ? "#fff" : "#007e59"}}>{stop.id}</span>
+            </Tooltip>
+          </CircleMarker>;
+        })}
         {start && (
           <CircleMarker center={[start[1], start[0]]} radius={8} pathOptions={{ color: "#0f766e", fillColor: "#0f766e", fillOpacity: 0.95 }}>
             <Popup>Pickup</Popup>
@@ -81,5 +91,6 @@ function RouteMapPreview({ routes = [], selectedIndex = 0, onSelect, height = 24
 export default memo(RouteMapPreview, (prev, next) =>
   prev.routes === next.routes &&
   prev.selectedIndex === next.selectedIndex &&
+  prev.stops === next.stops && prev.selectedStops === next.selectedStops &&
   prev.height === next.height,
 );

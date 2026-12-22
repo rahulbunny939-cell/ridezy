@@ -92,5 +92,26 @@ export async function authenticate(header) {
   const client = createClient(url,secret,options);
   const user = await checked(client.from('ridezy_users').select().eq('id',data.user.id).single());
   const verifiedPhone = data.user.phone_confirmed_at ? data.user.phone : null;
-  return { user, verifiedPhone, db:database(client,user,false), scoped:database(client,user,true) };
+  const createMatchedBooking = (request, fields) =>
+    repository(client, 'Booking', { id: request.created_by_id }, true).create(fields);
+  const changeSegment = (ride, action, booking = null, pin = null, available = null) =>
+    checked(client.rpc('ridezy_segment_change', { p_ride: ride.id, p_actor: user.id, p_action: action,
+      p_booking: booking?.id ?? null, p_pin: pin, p_available: available }));
+  return { user, verifiedPhone, changeSegment, createMatchedBooking, db:database(client,user,false), scoped:database(client,user,true) };
+}
+
+export async function searchPublicRides(search) {
+  const { guestRides } = await import('./guest-rides.js');
+  const client = createClient(url, process.env.SUPABASE_SECRET_KEY, options);
+  const { Ride, Profile } = database(client, null, false).entities;
+  const rides = await Ride.filter({
+    date: search.date, trip_type: search.mode, status: 'active', paused: { $ne: true },
+    women_only: { $ne: true }, office_only: { $ne: true },
+  }, { sort: 'departure_time', limit: 500 });
+  if (!rides.length) return [];
+  const ids = [...new Set(rides.map(r => r.created_by_id).filter(Boolean))];
+  if (!ids.length) return [];
+  const inactive = await Profile.filter({ user_id: { $in: ids }, account_status: 'deactivated' });
+  const blocked = new Set(inactive.map(p => p.user_id));
+  return guestRides(rides.filter(r => r.created_by_id && !blocked.has(r.created_by_id)), search);
 }

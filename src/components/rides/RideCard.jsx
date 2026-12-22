@@ -1,3 +1,5 @@
+import SegmentPicker from "./SegmentPicker";
+import { matchStops } from "@/lib/ride-segments";
 import { useState } from "react";
 import { BadgeCheck, Bike, CalendarDays, Car, Clock, Route as RouteIcon, Users } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
@@ -7,10 +9,11 @@ import TrustScore from "@/components/rides/TrustScore";
 import ShareRideButton from "@/components/trips/ShareRideButton";
 import { trackRideView } from "@/lib/server-fns";
 
-export default function RideCard({ ride, onRequest, requesting = false, matchFrom }) {
+export default function RideCard({ ride, onRequest, requesting = false, matchFrom, matchTo }) {
   const isBike = ride.vehicle_type === "Bike";
   const VehicleIcon = isBike ? Bike : Car;
-  const seatsLeft = Number(ride.available_seats ?? ride.seats_available ?? 0);
+  const matched = matchStops(ride, matchFrom, matchTo);
+  const seatsLeft = matched?.seats ?? Number(ride.available_seats ?? ride.seats_available ?? 0);
   const [showFare, setShowFare] = useState(false);
   const trackView = useServerFn(trackRideView);
 
@@ -38,8 +41,8 @@ export default function RideCard({ ride, onRequest, requesting = false, matchFro
           </div>
         </div>
         <div className="shrink-0 text-right">
-          <p className="font-heading text-xl font-semibold leading-none text-slate-900">₹{ride.price_per_seat}</p>
-          <p className="mt-1 text-xs text-slate-500">direct fare · 100% to host</p>
+          <p className="font-heading text-xl font-semibold leading-none text-slate-900">₹{matched?.price ?? ride.price_per_seat}</p>
+          <p className="mt-1 text-xs text-slate-500">{matched ? "Selected stops" : "Full route"} &middot; 100% to host</p>
           <span className="mt-1.5 inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[9.5px] font-semibold text-emerald-700 ring-1 ring-emerald-100">
             Paid directly to host
           </span>
@@ -53,8 +56,8 @@ export default function RideCard({ ride, onRequest, requesting = false, matchFro
           <span className="h-2 w-2 rounded-full border-2 border-slate-300" />
         </div>
         <div className="min-w-0 flex-1 space-y-[18px]">
-          <p className="truncate text-[13.5px] font-medium text-slate-800">{shortLocation(ride.from_location)}</p>
-          <p className="truncate text-[13.5px] font-medium text-slate-800">{shortLocation(ride.to_location)}</p>
+          <p className="truncate text-[13.5px] font-medium text-slate-800">{shortLocation(matched?.pickup ?? ride.from_location)}</p>
+          <p className="truncate text-[13.5px] font-medium text-slate-800">{shortLocation(matched?.drop ?? ride.to_location)}</p>
         </div>
       </div>
 
@@ -78,7 +81,7 @@ export default function RideCard({ ride, onRequest, requesting = false, matchFro
         {Number(ride.route_distance_km) > 0 && (
           <span className="inline-flex items-center gap-1.5">
             <RouteIcon className="h-3.5 w-3.5 text-slate-400" />
-            {Number(ride.route_distance_km)} km direct
+            {matched ? (matched.metres / 1000).toFixed(1) : Number(ride.route_distance_km)} km
           </span>
         )}
       </div>
@@ -114,18 +117,21 @@ export default function RideCard({ ride, onRequest, requesting = false, matchFro
         <button
           type="button"
           onClick={() => {
-            if (seatsLeft < 1) return;
+            if (!ride.seats_available) return;
             trackView({ data: { ride_id: ride.id } }).catch(() => {});
             setShowFare(true);
           }}
-          disabled={requesting || seatsLeft < 1}
+          disabled={requesting || !ride.seats_available}
           className="rounded-full bg-emerald-600 px-4 py-2 text-[12.5px] font-semibold text-white transition-all duration-200 hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
         >
-          {seatsLeft < 1 ? "Full" : requesting ? "Requesting…" : "Request Seat"}
+          {!ride.seats_available ? "Full" : ride.route_stops && !requesting ? "Choose stops" : requesting ? "Requesting…" : "Request Seat"}
         </button>
       </div>
 
-      {showFare && (
+      {showFare && ride.route_stops && <SegmentPicker ride={ride} initial={matched}
+        requesting={requesting} onClose={() => setShowFare(false)}
+        onConfirm={selection => { setShowFare(false); onRequest(ride,selection); }} />}
+      {showFare && !ride.route_stops && (
         <FareBreakdownModal
           ride={ride}
           requesting={requesting}

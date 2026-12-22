@@ -45,14 +45,15 @@ export default function FeedPage() {
 
   const request = useServerFn(requestSeat);
   const mutation = useMutation({
-    mutationFn: (vars) => request({ data: { ride_id: vars.ride_id, pickup_junction: vars.pickup_junction } }),
+    mutationFn: (vars) => request({ data: vars }),
     onMutate: (vars) => setPendingId(vars.ride_id),
     onSuccess: (res) => {
       if (res.status === "created") toast.success("Seat requested. The driver will confirm shortly.");
       else if (res.status === "exists") toast.info("You already have a request on this ride.");
       else if (res.status === "own") toast.info("This is your own ride.");
       else if (res.status === "women_only") toast.error("This is a women-only ride.");
-      else if (res.status === "full") toast.error("This ride just filled up.");
+      else if (res.status === "full") toast.error("This section just filled up. Choose different stops.");
+      else if (res.status === "invalid_stops") toast.error("Review your stops and fare before requesting again.");
       else toast.error("This ride is no longer available.");
       queryClient.invalidateQueries({ queryKey: ["rides"] });
     },
@@ -101,12 +102,12 @@ export default function FeedPage() {
         </div>
       ) : rides.length > 0 ? (
         <div className="mt-4 grid gap-4 md:grid-cols-2">
-          {rides.map((ride) => (
+          {[...rides].sort((a,b) => Number(b.id === search.rideId) - Number(a.id === search.rideId)).map((ride) => (
             <RideCard
               key={ride.id}
               ride={ride}
-              matchFrom={filters.from}
-              onRequest={(r, pickupJunction) => mutation.mutate({ ride_id: r.id, pickup_junction: pickupJunction })}
+              matchFrom={filters.from} matchTo={filters.to}
+              onRequest={(r, choice) => mutation.mutate({ ride_id: r.id, ...(typeof choice === "string" ? {pickup_junction:choice} : choice) })}
               requesting={pendingId === ride.id}
             />
           ))}

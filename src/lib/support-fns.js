@@ -1,4 +1,6 @@
-import { verifyCommute } from "./road-routes.server.js";
+import { orderedStops } from "./ride-segments.js";
+import { RATES, validRate, pricingFields } from "./ride-pricing.js";
+import { verifyRoute } from "./road-routes.server.js";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
@@ -245,12 +247,17 @@ export const createReturnRide = createServerFn({ method: "POST" })
     if (!ride) return { ok: false, reason: "missing" };
     if (ride.created_by_id !== context.user.id && context.user.role !== "admin") return { ok: false, reason: "forbidden" };
 
-    const check = ride.trip_type === "commute" ? await verifyCommute({
+    const check = await verifyRoute({
       start_lat: ride.end_lat, start_lng: ride.end_lng,
       end_lat: ride.start_lat, end_lng: ride.start_lng,
-    }) : null;
+    }, ride.trip_type);
     if (check?.reason) return { ok: false, reason: check.reason };
 
+    const pricing = pricingFields(check.distance, validRate(ride.rate_per_km, ride.vehicle_type) ? ride.rate_per_km : RATES[ride.vehicle_type]?.initial, ride.seats_total, ride.vehicle_type);
+    if (!pricing) return { ok: false, reason: "no_route" };
+    const stops = ride.route_stops && orderedStops({ geometry:check.geometry, distance_m:check.metres },
+      ride.to_location, ride.from_location, ride.route_stops.slice(1,-1));
+    if (ride.route_stops && !stops) return {ok:false, reason:"no_route"};
     const reversedLandmarks = (ride.route_landmarks || "")
       .split(", ")
       .map((s) => s.trim())
@@ -278,8 +285,9 @@ export const createReturnRide = createServerFn({ method: "POST" })
       seats_total: ride.seats_total,
       seats_available: ride.seats_total,
       available_seats: ride.seats_total,
-      price_per_seat: ride.price_per_seat,
-      route_landmarks: reversedLandmarks,
+      ...pricing,
+      ...(stops && { route_stops:stops }),
+      route_landmarks: stops ? stops.slice(1,-1).map(p=>p.label).join(", ") : reversedLandmarks,
       route_distance_km: check?.distance ?? ride.route_distance_km,
       distance_km: check?.distance ?? ride.distance_km,
       peak_boost: false,

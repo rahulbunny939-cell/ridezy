@@ -1,5 +1,6 @@
+import { reductionFloor } from "@/lib/ride-pricing";
 import { useState } from "react";
-import { BadgeCheck, Bike, CalendarDays, Car, Clock, Flag, HardHat, Link2, Lock, Megaphone, PhoneOff, Play, QrCode, ShieldAlert, TrendingDown, XCircle } from "lucide-react";
+import { BadgeCheck, Bike, CalendarDays, Car, Clock, Flag, HardHat, Link2, Lock, Megaphone, Play, QrCode, ShieldAlert, TrendingDown, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { formatRideDate, formatTime } from "@/lib/format";
 import StatusPill from "@/components/trips/StatusPill";
@@ -41,6 +42,7 @@ export default function BookedRideCard({ booking, reduction, onSettle, onCancel,
 
   return (
     <article className="rounded-[24px] border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      {accepted && <TripChat bookingId={booking.id} rideId={booking.ride_id} otherName={booking.driver_name} />}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate font-heading text-[14.5px] font-semibold text-slate-900">
@@ -54,7 +56,7 @@ export default function BookedRideCard({ booking, reduction, onSettle, onCancel,
             {booking.driver_name}
           </p>
           {booking.pickup_junction && (
-            <p className="text-[11px] text-emerald-700">Your pickup: {booking.pickup_junction}</p>
+            <p className="text-[11px] text-emerald-700">{booking.segment_metres ? (booking.segment_metres / 1000).toFixed(1) + " km shared" : "Your pickup: " + booking.pickup_junction}</p>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[11.5px] text-slate-500">
             <span className="inline-flex items-center gap-1.5">
@@ -133,7 +135,7 @@ export default function BookedRideCard({ booking, reduction, onSettle, onCancel,
         </p>
       )}
 
-      {accepted && booking.allow_flexible && rideStatus !== "completed" && !reduction && (
+      {accepted && booking.allow_flexible && reductionFloor(booking) < booking.price_per_seat && rideStatus !== "completed" && !reduction && (
         <button
           type="button"
           onClick={() => setShowReduction(true)}
@@ -229,7 +231,6 @@ export default function BookedRideCard({ booking, reduction, onSettle, onCancel,
           {(rideStatus === "completed" || settled) && (
             <RideRating booking={booking} otherName={booking.driver_name} otherId={booking.driver_id} role="rider" />
           )}
-          <TripChat bookingId={booking.id} otherName={booking.driver_name} otherVerified={booking.driver_verified} />
         </div>
       )}
 
@@ -277,7 +278,7 @@ export default function BookedRideCard({ booking, reduction, onSettle, onCancel,
 
       {booking.status === "pending" && (
         <div className="mt-4 space-y-2 rounded-2xl bg-amber-50/70 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-amber-800 ring-1 ring-amber-100">
-          <p>Waiting for {booking.driver_name} to accept. In-app chat, masked calling and the number plate unlock once confirmed.</p>
+          <p>Waiting for {booking.driver_name} to accept. Chat, call options and the number plate unlock once confirmed.</p>
           <button
             type="button"
             onClick={() => setShowAlert(true)}

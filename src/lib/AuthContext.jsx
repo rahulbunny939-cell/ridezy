@@ -27,7 +27,7 @@ export function AuthProvider({ children }) {
     const { data: subscriptionData } = supabase().auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT" || (currentId && session && currentId !== session.user.id)) {
         queryClient.clear();
-        window.location.replace("/login");
+        window.location.replace(event === "SIGNED_OUT" ? "/" : "/login");
       }
     });
     return () => subscriptionData.subscription.unsubscribe();

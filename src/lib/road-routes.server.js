@@ -1,12 +1,17 @@
 import { checkCityRoute, CITY_LIMIT } from "./city-limit.js";
 
 export async function verifyCommute(data) {
+  return verifyRoute(data, "commute");
+}
+
+export async function verifyRoute(data, trip) {
   const { start_lat, start_lng, end_lat, end_lng } = data;
   if (![start_lat, start_lng, end_lat, end_lng].every(Number.isFinite)) return { reason: "no_route" };
-  if (checkCityRoute(data) === "city_limit") return { reason: "city_limit" };
+  if (trip === "commute" && checkCityRoute(data) === "city_limit") return { reason: "city_limit" };
   const { routes } = await getRoadRoutes({ startLat: start_lat, startLng: start_lng, endLat: end_lat, endLng: end_lng });
   const route = routes[data.route_index ?? 0];
-  return { reason: checkCityRoute(data, route), distance: route?.distance_km };
+  if (!(route?.distance_m > 0) || route.distance_m > 2000000) return { reason: "no_route" };
+  return { reason: trip === "commute" ? checkCityRoute(data, route) : null, distance: route.distance_km, metres: route.distance_m, geometry: route.geometry };
 }
 
 export async function getRoadRoutes(data) {
@@ -32,9 +37,12 @@ export async function getRoadRoutes(data) {
     index: i,
     label: i === 0 ? "Fastest" : "Alternative",
     distance_m: r.distance,
-    distance_km: r.distance > CITY_LIMIT * 1000 ? Math.ceil(r.distance / 100) / 10 : Number((r.distance / 1000).toFixed(1)),
+    distance_km: r.distance > CITY_LIMIT * 1000 ? Math.ceil(r.distance / 100) / 10 : Math.max(0.1, Number((r.distance / 1000).toFixed(1))),
     duration_min: Math.round(r.duration / 60),
     road: majorRoad(r),
+    roadSections: (r.legs || []).flatMap(leg => leg.steps || []).map(step => ({
+      distance: step.distance, name: String(step.name || step.ref || "").trim().slice(0,120),
+    })),
     geometry: Array.isArray(r.geometry?.coordinates) ? r.geometry.coordinates : [],
   });
   try {

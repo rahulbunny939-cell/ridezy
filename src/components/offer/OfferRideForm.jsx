@@ -1,3 +1,4 @@
+import { suggestStops } from "@/lib/route-suggestions";
 import { checkCityRoute, CITY_LIMIT } from "@/lib/city-limit";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { canDepart } from "@/lib/departure";
@@ -7,7 +8,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ArrowDownUp, Bike, Building2, Car, HandCoins, MapPin, Minus, Plus, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArrowDownUp, Bike, Building2, Car, HandCoins, MapPin, Minus, Plus, Route, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,7 +17,8 @@ import TripTypeToggle from "@/components/rides/TripTypeToggle";
 import PlanTypeSelector from "@/components/offer/PlanTypeSelector";
 import LocationAutocomplete from "@/components/locations/LocationAutocomplete";
 import ClockTimePicker from "@/components/offer/ClockTimePicker";
-import FuelPricing, { RATE, computeFare } from "@/components/offer/FuelPricing";
+import { RATES, pricingFields } from "@/lib/ride-pricing";
+import FuelPricing from "@/components/offer/FuelPricing";
 import RouteSuggestions from "@/components/offer/RouteSuggestions";
 import WaypointChips from "@/components/offer/WaypointChips";
 import VehicleSelector from "@/components/offer/VehicleSelector";
@@ -42,8 +44,7 @@ const EMPTY = {
   date: "",
   departure_time: "",
   seats: 2,
-  rate: RATE.Car.default,
-  peak_boost: false,
+  rate: RATES.Car.initial,
   route_distance_km: "",
   route_landmarks: "",
   women_only: false,
@@ -74,6 +75,10 @@ export default function OfferRideForm() {
   const [form, setForm] = useState(EMPTY);
   const [routes, setRoutes] = useState([]);
   const [selectedRoute, setSelectedRoute] = useState(null);
+  const stopVersion = useRef(0);
+  const [loadingNames, setLoadingNames] = useState(false);
+  const toggleStop = id => setWaypoints(current => current.includes(id)
+    ? current.filter(value => value !== id) : [...current, id]);
   const [waypointOptions, setWaypointOptions] = useState([]);
   const [waypoints, setWaypoints] = useState([]);
   const [routesLoading, setRoutesLoading] = useState(false);
@@ -99,7 +104,7 @@ export default function OfferRideForm() {
   const road = routes.find(r => r.index === selectedRoute);
   const [noRoadAvailable, setNoRoadAvailable] = useState(false);
   const overLimit = city && (serverLimit || ((road || noRoadAvailable) && checkCityRoute(form, road) === "city_limit"));
-  const noRoute = city && !road && !routesLoading && form.start_lat != null && form.end_lat != null;
+  const noRoute = !road && !routesLoading && form.start_lat != null && form.end_lat != null;
   const changeType = (trip_type) => {
     setDismissed(false);
     set(trip_type === "intercity" ? { trip_type, plan_type: "one_time", recurring: false } : { trip_type, route_distance_km: road ? String(road.distance_km) : form.route_distance_km });
@@ -108,12 +113,13 @@ export default function OfferRideForm() {
 
   const refs = {
     from: useRef(null), to: useRef(null), date: useRef(null), time: useRef(null),
-    vehicle: useRef(null), plate: useRef(null), distance: useRef(null),
+    vehicle: useRef(null), plate: useRef(null), distance: useRef(null), price: useRef(null),
   };
   const scrollTo = (name) => refs[name]?.current?.scrollIntoView({ behavior: "smooth", block: "center" });
 
   const set = (patch) => {
-    setForm((f) => ({ ...f, ...patch }));
+    setForm((f) => ({ ...f, ...patch,
+    }));
     setFieldError(null);
     setError("");
     setVerifyAction(false);
@@ -158,6 +164,9 @@ export default function OfferRideForm() {
     setServerLimit(false);
     setNoRoadAvailable(false);
     setRoutes([]);
+    stopVersion.current++;
+    setLoadingNames(false);
+    setWaypoints([]); setWaypointOptions([]);
     setSelectedRoute(null);
     setForm(f => ({ ...f, route_distance_km: "" }));
     if (typeof form.start_lat !== "number" || typeof form.end_lat !== "number") {
@@ -181,43 +190,36 @@ export default function OfferRideForm() {
   }, [form.start_lat, form.start_lng, form.end_lat, form.end_lng, retry]);
 
   const selectRoute = async (route) => {
+    if (route === road) return;
     setDismissed(false);
     setServerLimit(false);
+    const version = ++stopVersion.current;
+    setWaypoints([]); setWaypointOptions([]);
     setSelectedRoute(route.index);
     setRoutesLoading(false);
     setForm((f) => ({ ...f, route_distance_km: String(route.distance_km) }));
-    const maxPts = 8;
-    const coords = route.geometry || [];
-    if (coords.length < 4) { setWaypointOptions([]); setWaypoints([]); return; }
-    const step = Math.max(1, Math.floor(coords.length / (maxPts + 1)));
-    const samples = [];
-    for (let i = step; i < coords.length - 1 && samples.length < maxPts; i += step) {
-      const [lng, lat] = coords[i];
-      samples.push({ lat, lng });
-    }
+    const samples = suggestStops(route);
+    setWaypointOptions(samples);
+    setLoadingNames(samples.length > 0);
+    if (!samples.length) return;
     try {
-      const res = await reverseBatch({ data: { points: samples } });
-      const excludeCities = [cityTokenOf(form.from_location), cityTokenOf(form.to_location)].filter(Boolean);
-      const seen = new Set();
-      const items = [];
-      for (const x of (res?.items ?? [])) {
-        const label = cleanWaypointLabel(x.label, { excludeCities });
-        if (!label) continue;
-        const key = label.toLowerCase();
-        if (seen.has(key)) continue;
-        seen.add(key);
-        items.push({ ...x, label });
-      }
-      setWaypointOptions(items);
-      setWaypoints(items.map((x) => x.label));
-    } catch { setWaypointOptions([]); setWaypoints([]); }
+      const res = await reverseBatch({ data: { points: samples.map(({lat,lng}) => ({lat,lng})) } });
+      if (version !== stopVersion.current) return;
+      const excludeCities = [cityTokenOf(form.from_location), cityTokenOf(form.to_location)];
+      setWaypointOptions(samples.map(point => {
+        const match = res?.items?.find(item => item.lat === point.lat && item.lng === point.lng);
+        const name = match && cleanWaypointLabel(match.label, { excludeCities });
+        return name ? { ...point, name, label: name.slice(0, 140) + " (" + point.distance + ")" } : point;
+      }));
+    } catch { /* Keep selectable pins if reverse geocoding fails. */ }
+    finally { if (version === stopVersion.current) setLoadingNames(false); }
   };
 
-  const fare = computeFare(form.vehicle_type, form.route_distance_km, form.rate, form.peak_boost);
+  const fare = pricingFields(road?.distance_km, form.rate, form.seats, form.vehicle_type);
   const ring = (name) => (fieldError === name ? "border-rose-400 ring-1 ring-rose-200" : "");
 
   const fail = (field, msg, action = false) => {
-    if (field) setStep(["vehicle", "plate"].includes(field) ? 4 : 2);
+    if (field) setStep(field === "price" ? 3 : ["vehicle", "plate"].includes(field) ? 4 : 2);
     setFieldError(field);
     setError(msg);
     setVerifyAction(action);
@@ -228,6 +230,12 @@ export default function OfferRideForm() {
   const mutation = useMutation({
     mutationFn: (payload) => create({ data: payload }),
     onSuccess: (res) => {
+      if (res?.status === "invalid_stops") { fail("to", "Check your stops. Choose distinct points within 300 m of the route."); return; }
+      if (res?.status === "fare_changed") {
+        setRetry(n => n + 1);
+        fail("distance", "The route or price changed. Review your route and fare before publishing.");
+        return;
+      }
       if (res?.status === "city_limit") { setStep(2); setServerLimit(true); setDismissed(false); return; }
       if (res?.status === "no_route") { setRoutes([]); fail("distance", "Could not verify this route. Retry before publishing."); return; }
       if (res?.status === "past") { fail("time", "Choose a future departure time (IST)."); return; }
@@ -248,6 +256,7 @@ export default function OfferRideForm() {
     if (!form.departure_time) return ["time", "Please select a Departure Time."];
     if (!canDepart(form.date, form.departure_time)) return ["time", "Choose a future departure time (IST)."];
     if (!(Number(form.route_distance_km) > 0)) return ["distance", "Choose a route with a valid distance."];
+    if (!fare) return ["price", "Select a valid route to calculate your price."];
     if (!form.vehicle_model.trim()) return ["vehicle", "Please select a Vehicle Make & Model."];
     if (!form.vehicle_color.trim()) return ["vehicle", "Please select a Vehicle Colour."];
     if (!validateRC(form.number_plate)) return ["plate", plateHint];
@@ -261,7 +270,7 @@ export default function OfferRideForm() {
     if (overLimit) { setStep(2); setDismissed(false); return; }
     if (routesLoading || noRoute) return;
     const v = validate();
-    if (mobile && step < 4 && (!v || ["vehicle", "plate"].includes(v[0]))) {
+    if (mobile && step < 4 && (!v || (step === 2 && v[0] === "price") || ["vehicle", "plate"].includes(v[0]))) {
       goToStep(step + 1);
       return;
     }
@@ -271,7 +280,6 @@ export default function OfferRideForm() {
       return;
     }
     const dist = Number(form.route_distance_km) || 0;
-    const { total } = computeFare(form.vehicle_type, dist, form.rate, form.peak_boost);
     mutation.mutate({
       route_index: selectedRoute ?? 0,
       trip_type: form.trip_type,
@@ -287,10 +295,10 @@ export default function OfferRideForm() {
       date: form.date,
       departure_time: form.departure_time,
       seats: isBike ? 1 : form.seats,
-      price_per_seat: total,
-      route_landmarks: waypoints.join(", "),
+      rate_per_km: form.rate,
+      price_per_seat: fare.price_per_seat,
+      stops: waypointOptions.filter(p => waypoints.includes(p.id)).map(({label,lat,lng}) => ({label,lat,lng})),
       route_distance_km: dist,
-      peak_boost: form.peak_boost,
       recurring: form.recurring,
       plan_type: form.plan_type,
       women_only: form.women_only,
@@ -356,7 +364,7 @@ export default function OfferRideForm() {
         <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">Vehicle</p>
         <div className="mt-2.5 grid grid-cols-2 gap-2.5">
           {[
-            { value: "Car", icon: Car, hint: "Up to 4 seats" },
+            { value: "Car", icon: Car, hint: "Up to " + RATES.Car.maxSeats + " seats" },
             { value: "Bike", icon: Bike, hint: "1 pillion seat" },
           ].map((option) => {
             const active = form.vehicle_type === option.value;
@@ -364,7 +372,7 @@ export default function OfferRideForm() {
               <button
                 key={option.value}
                 type="button"
-                onClick={() => set({ vehicle_type: option.value, seats: option.value === "Bike" ? 1 : Math.max(form.seats, 1), rate: RATE[option.value].default })}
+                onClick={() => set({ vehicle_type: option.value, rate: active ? form.rate : RATES[option.value].initial, seats: option.value === "Bike" ? 1 : Math.max(form.seats, 1) })}
                 className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-all duration-200 ${
                   active ? "border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600/20" : "border-slate-200 bg-white hover:border-slate-300"
                 }`}
@@ -434,7 +442,7 @@ export default function OfferRideForm() {
           <div className="mt-5">
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-400">Route preview</p>
             <Suspense fallback={<div className="h-60 animate-pulse rounded-2xl border border-slate-200 bg-slate-50" />}>
-              <RouteMapPreview routes={routes} selectedIndex={selectedRoute} onSelect={(i) => selectRoute(routes[i])} />
+              <RouteMapPreview stops={waypointOptions} selectedStops={waypoints} onToggleStop={toggleStop} routes={routes} selectedIndex={selectedRoute} onSelect={(i) => selectRoute(routes[i])} />
             </Suspense>
           </div>
         )}
@@ -454,11 +462,12 @@ export default function OfferRideForm() {
 
         <div className="mt-5 space-y-2">
           <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">
-            Pickup areas, metro stations & junctions along your route
+            Pickup and drop-off stops
           </Label>
-          <WaypointChips options={waypointOptions} selected={waypoints} onChange={setWaypoints} />
+          <WaypointChips options={waypointOptions} selected={waypoints} onToggle={toggleStop}
+            loading={loadingNames} hasRoute={!!road} />
           <p className="text-[11px] leading-relaxed text-slate-500">
-            Pickups happen only at these points along your travelling route — no off-route detours. Pillions searching from any selected waypoint will match your ride.
+            Riders pay for their section. A seat can be booked again from the previous rider's drop-off.
           </p>
         </div>
 
@@ -482,51 +491,42 @@ export default function OfferRideForm() {
 
       </div>
       <div data-step="3" className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm md:rounded-[24px] md:p-6">
-        <h2 tabIndex={-1}><span>3</span>Seats & fuel share</h2>
-        <div className="mt-5 grid gap-4 md:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">Available seats</Label>
-            <div className="flex h-11 items-center justify-between rounded-xl border border-slate-200 bg-white px-2">
-              <button type="button" onClick={() => set({ seats: Math.max(1, form.seats - 1) })} disabled={isBike || form.seats <= 1} className="grid h-11 w-11 place-items-center rounded-lg bg-slate-100 text-slate-600 transition-colors hover:bg-slate-200 disabled:opacity-40" aria-label="Fewer seats">
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-              <span className="font-heading text-[14px] font-semibold text-slate-800">{isBike ? 1 : form.seats}</span>
-              <button type="button" onClick={() => set({ seats: Math.min(4, form.seats + 1) })} disabled={isBike || form.seats >= 4} className="grid h-11 w-11 place-items-center rounded-lg bg-slate-100 text-slate-600 transition-colors hover:bg-slate-200 disabled:opacity-40" aria-label="More seats">
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            {isBike && <p className="text-[11px] text-slate-400">Bikes can carry one pillion rider.</p>}
-          </div>
-
-          <div className="space-y-1.5" ref={refs.distance}>
-            <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">Estimated route distance (km)</Label>
-            <Input
-              type="number"
-              min="0"
-              inputMode="numeric"
-              readOnly={city}
-              step="any"
-              value={form.route_distance_km}
-              onChange={(e) => set({ route_distance_km: e.target.value })}
-              placeholder="Calculated from your route"
-              className={`${FIELD} ${ring("distance")}`}
-            />
-            <p className="text-[11px] leading-relaxed text-slate-500">
-              Auto-calculated via OpenStreetMap when you pick start & destination. {!city && "You can adjust it."}
-            </p>
-          </div>
-
-          <div className="space-y-1.5 md:col-span-2">
-            <FuelPricing
-              vehicleType={form.vehicle_type}
-              distanceKm={form.route_distance_km}
-              rate={form.rate}
-              peakBoost={form.peak_boost}
-              onChange={(p) => set({ rate: p.rate, peak_boost: p.peak_boost })}
-            />
-          </div>
+        <h2 tabIndex={-1}><span>3</span>Seats & pricing</h2>
+        <div ref={refs.distance} className="mb-4 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+          <Route size={17} className="text-emerald-700" />
+          <span>{city ? "City commute" : "Intercity"} &middot; {form.vehicle_type}</span>
+          <span className="ml-auto inline-flex items-center gap-1 font-semibold">
+            {road?.distance_km ?? <>&mdash;</>}
+            km
+          </span>
         </div>
-
+        <fieldset className="mb-5">
+          <legend className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">Passenger seats</legend>
+          {isBike ? <p className="flex items-center gap-2 text-sm"><Bike size={19}/>1 pillion seat</p> :
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <button type="button" className="rz-fare-adjust" disabled={form.seats <= 1}
+                  aria-label="Decrease seats" onClick={() => set({ seats: form.seats - 1 })}><Minus size={20}/></button>
+                <output htmlFor="passenger-seats" className="font-heading text-3xl font-semibold tabular-nums">
+                  {form.seats} <span className="text-base font-medium text-slate-500">{form.seats === 1 ? "seat" : "seats"}</span>
+                </output>
+                <button type="button" className="rz-fare-adjust" disabled={form.seats >= RATES.Car.maxSeats}
+                  aria-label="Increase seats" onClick={() => set({ seats: form.seats + 1 })}><Plus size={20}/></button>
+              </div>
+              <div>
+                <input id="passenger-seats" type="range" aria-label="Passenger seats" min={1} max={RATES.Car.maxSeats}
+                  step={1} value={form.seats} className="block h-8 w-full cursor-pointer accent-emerald-700"
+                  onChange={event => set({ seats: Number(event.target.value) })} />
+                <div className="flex justify-between text-xs font-medium text-slate-500">
+                  <span>1 seat</span><span>{RATES.Car.maxSeats} seats</span>
+                </div>
+              </div>
+            </div>}
+        </fieldset>
+        <div ref={refs.price}>
+          <FuelPricing limits={RATES[form.vehicle_type]} rate={form.rate} fare={fare} distance={road?.distance_km}
+            seats={form.seats} onChange={rate => set({ rate })} />
+        </div>
       </div>
       <div data-step="4" className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm md:rounded-[24px] md:p-6">
         <h2 tabIndex={-1}><span>4</span>Vehicle & preferences</h2>
@@ -667,11 +667,11 @@ export default function OfferRideForm() {
         <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 text-sm md:hidden">
           <p className="font-semibold">{form.from_location} &rarr; {form.to_location}</p>
           <p className="mt-1">{form.date} &middot; {form.departure_time} IST &middot; {form.seats} {form.seats === 1 ? "seat" : "seats"}</p>
-          <p className="mt-2 font-semibold">&#8377;{fare.total} per seat</p>
+          <p className="mt-2 font-semibold">&#8377;{fare?.ride_total} if full &middot; &#8377;{fare?.price_per_seat} per seat</p>
         </div>
       )}
       <p className="hidden text-center text-[11px] text-slate-400 md:block">
-        Hosts can publish up to 4 rides per day. Fare: ₹{fare.total} ({form.route_distance_km || 0} km · ₹{form.rate}/km{form.peak_boost ? " + ₹10 peak" : ""}).
+        Hosts can publish up to 4 rides per day. {fare && <>&#8377;{fare.ride_total} if full &middot; &#8377;{fare.price_per_seat} per seat</>}
       </p>
       <div className="flex gap-3 md:hidden">
         {step > 1 && <button type="button" disabled={mutation.isPending} className="min-h-12 rounded-xl border border-slate-300 px-5 font-semibold" onClick={() => goToStep(step - 1)}>Back</button>}

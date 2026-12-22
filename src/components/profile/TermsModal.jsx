@@ -39,7 +39,7 @@ export default function TermsModal({ open, onClose }) {
           </section>
           <section>
             <h3 className="font-heading text-[13px] font-semibold text-slate-900">4. Contact privacy</h3>
-            <p className="mt-1">Your phone number and personal UPI ID are never shown to other users. In-app chat and the Ridezy Privacy Relay bridge number keep both parties' personal numbers hidden.</p>
+            <p className="mt-1">Phone numbers stay hidden in chat and masked calls. Direct dialing shares your verified number only with confirmed co-riders when you opt in, except on Women-Only rides. Direct calls may show the caller's number. Your UPI ID can be shared with an accepted rider for payment.</p>
           </section>
           <section>
             <h3 className="font-heading text-[13px] font-semibold text-slate-900">5. Conduct & safety</h3>
