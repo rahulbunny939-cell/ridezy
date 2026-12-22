@@ -1,5 +1,8 @@
 node_modules/
 dist/
+.vercel/
+.output/
+.nitro/
 .env
 .env.*
 !.env.example
