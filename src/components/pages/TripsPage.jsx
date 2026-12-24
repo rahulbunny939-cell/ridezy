@@ -1,19 +1,16 @@
-import { useState } from "react";
+import WeeklySchedule from '../trips/WeeklySchedule';
+import {pickupAction} from "@/lib/trip-actions";
+import LiveRouteTracker from "@/components/trips/LiveRouteTracker";
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Pause, Play, Plus, Route as RouteIcon } from "lucide-react";
+import { Plus, Route as RouteIcon } from "lucide-react";
 import {
   getMyTrips,
   respondToBooking,
-  markLateFee,
-  leaveWithoutPillion,
-  settlePayment,
   cancelBooking,
-  setRecurringPaused,
-  startRide,
-  endRide,
   getReductions,
   getHostRidePlan,
   respondReduction,
@@ -30,6 +27,8 @@ export default function TripsPage() {
   const fetchTrips = useServerFn(getMyTrips);
   const { data, isLoading } = useQuery({
     queryKey: ["my-trips"],
+    refetchInterval:6000,
+    refetchIntervalInBackground:true,
     queryFn: () => fetchTrips({ data: {} }),
     staleTime: 0,
     refetchOnMount: "always",
@@ -72,49 +71,6 @@ export default function TripsPage() {
     onSettled: () => setRespondingId(null),
   });
 
-  const lateFee = useServerFn(markLateFee);
-  const lateFeeMutation = useMutation({
-    mutationFn: (vars) => lateFee({ data: vars }),
-    onMutate: (vars) => setActingId(vars.booking_id),
-    onSuccess: (res) => {
-      if (res.ok) toast.success("₹20 waiting adjustment added for this pillion.");
-      else toast.error("Could not add the late fee.");
-      queryClient.invalidateQueries({ queryKey: ["my-trips"] });
-    },
-    onError: () => toast.error("Could not add the late fee."),
-    onSettled: () => setActingId(null),
-  });
-
-  const leave = useServerFn(leaveWithoutPillion);
-  const leaveMutation = useMutation({
-    mutationFn: (vars) => leave({ data: vars }),
-    onMutate: (vars) => setActingId(vars.booking_id),
-    onSuccess: (res) => {
-      if (res.ok) toast.success("Marked as left without pillion. The seat is reopened.");
-      else toast.error("Could not update this ride.");
-      queryClient.invalidateankithQueries({ queryKey: ["my-trips"] });
-      queryClient.invalidateQueries({ queryKey: ["rides"] });
-    },
-    onError: () => toast.error("Could not update this ride."),
-    onSettled: () => setActingId(null),
-  });
-
-  const settle = useServerFn(settlePayment);
-  const settleMutation = useMutation({
-    mutationFn: (vars) => settle({ data: vars }),
-    onMutate: (vars) => setActingId(vars.booking_id),
-    onSuccess: (res, vars) => {
-      if (res.ok) toast.success(vars.method === "cash" ? "Ride marked Paid & Settled." : "UPI payment recorded. Ride settled.");
-      else if (res.reason === "not_accepted") toast.error("This ride is no longer active, so it can't be settled.");
-      else if (res.reason === "missing") toast.error("This ride could not be found.");
-      else if (res.reason === "forbidden") toast.error("You can only settle your own rides.");
-      else toast.error("Could not settle this ride.");
-      queryClient.invalidateQueries({ queryKey: ["my-trips"] });
-    },
-    onError: () => toast.error("Could not settle this ride."),
-    onSettled: () => setActingId(null),
-  });
-
   const cancel = useServerFn(cancelBooking);
   const cancelMutation = useMutation({
     mutationFn: (vars) => cancel({ data: vars }),
@@ -127,44 +83,6 @@ export default function TripsPage() {
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
     onError: () => toast.error("Could not cancel this booking."),
-    onSettled: () => setActingId(null),
-  });
-
-  const pause = useServerFn(setRecurringPaused);
-  const pauseMutation = useMutation({
-    mutationFn: (vars) => pause({ data: vars }),
-    onSuccess: (res, vars) => {
-      toast.success(vars.paused ? "Planned rides paused. They're hidden from the feed." : "Planned rides resumed.");
-      queryClient.invalidateQueries({ queryKey: ["my-trips"] });
-      queryClient.invalidateQueries({ queryKey: ["rides"] });
-    },
-    onError: () => toast.error("Could not update planned rides."),
-  });
-
-  const start = useServerFn(startRide);
-  const startMutation = useMutation({
-    mutationFn: (vars) => start({ data: vars }),
-    onMutate: (vars) => setActingId(vars.booking_id),
-    onSuccess: (res) => {
-      if (res.ok) toast.success("Ride started. Safe travels!");
-      else if (res.reason === "wrong_pin") toast.error("Wrong Start PIN. Check with your driver.");
-      else toast.error("Could not start the ride.");
-      queryClient.invalidateQueries({ queryKey: ["my-trips"] });
-    },
-    onError: () => toast.error("Could not start the ride."),
-    onSettled: () => setActingId(null),
-  });
-
-  const end = useServerFn(endRide);
-  const endMutation = useMutation({
-    mutationFn: (vars) => end({ data: vars }),
-    onMutate: (vars) => setActingId(vars.booking_id),
-    onSuccess: (res) => {
-      if (res.ok) toast.success("Ride ended. Payment is now unlocked at drop-off.");
-      else toast.error("Could not end the ride.");
-      queryClient.invalidateQueries({ queryKey: ["my-trips"] });
-    },
-    onError: () => toast.error("Could not end the ride."),
     onSettled: () => setActingId(null),
   });
 
@@ -192,8 +110,6 @@ export default function TripsPage() {
   const outgoingByBooking = Object.fromEntries((reductionsData?.outgoing ?? []).map((r) => [r.booking_id, r]));
   const plansByRide = Object.fromEntries((planData?.plans ?? []).map((p) => [p.ride_id, p]));
   const hostHasPhoto = Boolean(planData?.hasPhoto);
-  const hasRecurring = Boolean(data?.hasRecurring);
-  const recurringPaused = Boolean(data?.recurringPaused);
   const pendingCount = offered.reduce(
     (sum, item) => sum + item.requests.filter((r) => r.status === "pending").length,
     0,
@@ -211,11 +127,37 @@ export default function TripsPage() {
   const shownOffers = offered.filter(item=>matches(item.ride));
   const shownBookings = booked.filter(matches);
   const [view, setView] = useState("hosting");
+  const [focus,setFocus]=useState(()=>Object.fromEntries(new URLSearchParams(window.location.search)));
+  const update=useServerFn(pickupAction);
+  const settleMutation=useMutation({
+    mutationFn:vars=>update({data:{action:vars.method,id:vars.booking_id}}),
+    onSuccess:()=>queryClient.invalidateQueries({queryKey:['my-trips']}),
+    onError:()=>toast.error("Could not record payment.")
+  });
+  useEffect(()=>{
+    const open=e=>{setFocus(e.detail);queryClient.invalidateQueries({queryKey:['my-trips']});};
+    window.addEventListener('ridezy-trip',open);
+    return ()=>window.removeEventListener('ridezy-trip',open);
+  },[queryClient]);
+  useEffect(()=>{
+    if(!focus.booking || !data)return;
+    const rider=booked.some(b=>b.id===focus.booking);
+    const host=offered.find(o=>o.requests.some(b=>b.id===focus.booking));
+    if(!rider && !host)return;
+    setPeriod("All");setView(rider?"riding":"hosting");
+    const timer=setTimeout(()=>{
+      document.getElementById("trip-"+(host?.ride.id||focus.booking))?.scrollIntoView({block:"center"});
+      if(focus.panel==="chat")window.dispatchEvent(new CustomEvent("ridezy-chat",{detail:focus.booking}));
+      setFocus({});
+    },200);
+    return ()=>clearTimeout(timer);
+  },[focus,data]);
   const tripDates = [...offered.map((o) => o.ride?.date), ...booked.map((b) => b.date)].filter(Boolean);
   const bookedPending = booked.filter((b) => b.status === "pending").length;
 
   return (
     <div className="space-y-9">
+      <LiveRouteTracker offered={offered} booked={booked} focus={focus}/>
       <div className="rz-page-head mb-6">
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-700">My trips</p>
         <h1 className="mt-2 font-heading text-2xl font-semibold tracking-tight text-slate-900 md:text-[30px]">
@@ -253,17 +195,6 @@ export default function TripsPage() {
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-heading text-[15px] font-semibold text-slate-900">Rides you're offering</h2>
                 <div className="flex flex-wrap items-center gap-2">
-                  {hasRecurring && (
-                    <button
-                      type="button"
-                      onClick={() => pauseMutation.mutate({ paused: !recurringPaused })}
-                      disabled={pauseMutation.isPending}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11.5px] font-semibold text-slate-700 transition-colors hover:border-emerald-200 hover:text-emerald-700 disabled:opacity-60"
-                    >
-                      {recurringPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-                      {recurringPaused ? "Resume Planned Rides" : "Pause Planned Rides"}
-                    </button>
-                  )}
                   <Link
                     to="/offer"
                     className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11.5px] font-semibold text-slate-700 transition-colors hover:border-emerald-200 hover:text-emerald-700"
@@ -273,7 +204,8 @@ export default function TripsPage() {
                   </Link>
                 </div>
               </div>
-              {shownOffers.length === 0 && offered.length ? <EmptyCard text="No matching offers." /> : offered.length === 0 ? (
+              {data?.weeklyPlans?.map(plan=><WeeklySchedule key={plan.id} plan={plan} offers={offered.filter(item=>item.ride.weekly_plan===plan.id)}/> )}
+              {shownOffers.length === 0 && offered.length ? <EmptyCard text="No matching offers." /> : offered.length === 0 && !data?.weeklyPlans?.length ? (
                 <EmptyCard text="You haven't offered a ride yet. Publish one and riders on your route can request a seat." />
               ) : (
                 <div className="grid gap-4 md:grid-cols-2">
@@ -285,11 +217,7 @@ export default function TripsPage() {
                       respondingId={respondingId}
                       actingId={actingId}
                       onRespond={(bookingId, action) => respondMutation.mutate({ booking_id: bookingId, action })}
-                      onLateFee={(bookingId) => lateFeeMutation.mutate({ booking_id: bookingId })}
-                      onLeave={(bookingId) => leaveMutation.mutate({ booking_id: bookingId })}
-                      onSettle={(bookingId, method) => settleMutation.mutate({ booking_id: bookingId, method })}
                       onCancel={(bookingId) => cancelMutation.mutate({ booking_id: bookingId })}
-                      onEnd={(bookingId) => endMutation.mutate({ booking_id: bookingId })}
                       plan={plansByRide[ride.id]}
                       hasPhoto={hostHasPhoto}
                       reductionsByBooking={reductionsByBooking}
@@ -317,8 +245,6 @@ export default function TripsPage() {
                       actingId={actingId}
                       onSettle={(bookingId, method) => settleMutation.mutate({ booking_id: bookingId, method })}
                       onCancel={(bookingId) => cancelMutation.mutate({ booking_id: bookingId })}
-                      onStart={(bookingId, pin) => startMutation.mutate({ booking_id: bookingId, pin })}
-                      onEnd={(bookingId) => endMutation.mutate({ booking_id: bookingId })}
                     />
                   ))}
                 </div>

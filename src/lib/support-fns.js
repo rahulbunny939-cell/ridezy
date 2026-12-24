@@ -1,3 +1,6 @@
+import {commuteStops} from './commute.server.js';
+import { eligibleHost } from './trust';
+import { notify, notifyMatchingAlerts } from './ride-events.server';
 import { orderedStops } from "./ride-segments.js";
 import { RATES, validRate, pricingFields } from "./ride-pricing.js";
 import { verifyRoute } from "./road-routes.server.js";
@@ -8,36 +11,6 @@ import { requireUser } from "@/lib/auth-middleware";
 const first = (value) => (Array.isArray(value) ? value[0] : value?.items?.[0]);
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const todayISO = () => new Date().toISOString().slice(0, 10);
-
-const userEmail = async (db, userId) => {
-  try {
-    const u = await db.entities.User.get(userId);
-    if (u?.email) return u.email;
-  } catch {}
-  try {
-    const prof = first(await db.entities.Profile.filter({ user_id: userId }));
-    return prof?.email || "";
-  } catch {
-    return "";
-  }
-};
-
-const notify = async (db, { userId, title, body, bookingId, rideId }) => {
-  try {
-    await db.entities.Notification.create({
-      user_id: userId,
-      title,
-      body,
-      read: false,
-      booking_id: bookingId || "",
-      ride_id: rideId || "",
-    });
-  } catch {}
-  try {
-    const email = await userEmail(db, userId);
-    if (email) await db.integrations.Core.SendEmail({ to: email, from_name: "Ridezy", subject: title, body });
-  } catch {}
-};
 
 const isAdminOrMod = (user) => user?.role === "admin" || user?.role === "moderator";
 
@@ -208,34 +181,6 @@ export const createRideAlert = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-// Called by createRide to notify commuters whose alert matches a freshly posted ride.
-export const notifyMatchingAlerts = async (db, ride) => {
-  try {
-    const page = await db.entities.RideAlert.filter({}, { limit: 200 });
-    const alerts = page.items ?? page;
-    const from = (ride.from_location || "").toLowerCase();
-    const to = (ride.to_location || "").toLowerCase();
-    const landmarks = (ride.route_landmarks || "").toLowerCase();
-    const matches = (needle, hay) => hay && needle && hay.includes(needle);
-    for (const a of alerts) {
-      const af = a.from_location.toLowerCase();
-      const at = a.to_location.toLowerCase();
-      const fromOk = !af || matches(af, from) || matches(af, landmarks);
-      const toOk = !at || matches(at, to) || matches(at, landmarks);
-      const dateOk = !a.date || a.date === ride.date;
-      const vehicleOk = !a.vehicle_type || a.vehicle_type === ride.vehicle_type;
-      if (fromOk && toOk && dateOk && vehicleOk) {
-        await notify(db, {
-          userId: a.user_id,
-          title: "A ride matches your alert",
-          body: `A new ${ride.vehicle_type} ride ${ride.from_location} → ${ride.to_location} on ${ride.date} matches your Ridezy alert.`,
-          rideId: ride.id,
-        });
-      }
-    }
-  } catch {}
-};
-
 // --- Create return ride (reverse route + waypoints) -------------------------
 export const createReturnRide = createServerFn({ method: "POST" })
   .middleware([requireUser])
@@ -247,6 +192,8 @@ export const createReturnRide = createServerFn({ method: "POST" })
     if (!ride) return { ok: false, reason: "missing" };
     if (ride.created_by_id !== context.user.id && context.user.role !== "admin") return { ok: false, reason: "forbidden" };
 
+    const [profile]=await db.entities.Profile.filter({user_id:context.user.id});
+    if(!eligibleHost(profile,ride.number_plate))return {ok:false,reason:'verify'};
     const check = await verifyRoute({
       start_lat: ride.end_lat, start_lng: ride.end_lng,
       end_lat: ride.start_lat, end_lng: ride.start_lng,
@@ -255,9 +202,10 @@ export const createReturnRide = createServerFn({ method: "POST" })
 
     const pricing = pricingFields(check.distance, validRate(ride.rate_per_km, ride.vehicle_type) ? ride.rate_per_km : RATES[ride.vehicle_type]?.initial, ride.seats_total, ride.vehicle_type);
     if (!pricing) return { ok: false, reason: "no_route" };
-    const stops = ride.route_stops && orderedStops({ geometry:check.geometry, distance_m:check.metres },
+    const auto=ride.trip_type==='commute';
+    const stops = auto ? commuteStops(check,ride.to_location,ride.from_location) : ride.route_stops && orderedStops({ geometry:check.geometry, distance_m:check.metres },
       ride.to_location, ride.from_location, ride.route_stops.slice(1,-1));
-    if (ride.route_stops && !stops) return {ok:false, reason:"no_route"};
+    if ((auto || ride.route_stops) && !stops) return {ok:false, reason:"no_route"};
     const reversedLandmarks = (ride.route_landmarks || "")
       .split(", ")
       .map((s) => s.trim())
@@ -287,7 +235,8 @@ export const createReturnRide = createServerFn({ method: "POST" })
       available_seats: ride.seats_total,
       ...pricing,
       ...(stops && { route_stops:stops }),
-      route_landmarks: stops ? stops.slice(1,-1).map(p=>p.label).join(", ") : reversedLandmarks,
+      ...(auto && {auto_commute:true,commute_path:check.geometry}),
+      route_landmarks: auto ? "" : stops ? stops.slice(1,-1).map(p=>p.label).join(", ") : reversedLandmarks,
       route_distance_km: check?.distance ?? ride.route_distance_km,
       distance_km: check?.distance ?? ride.distance_km,
       peak_boost: false,

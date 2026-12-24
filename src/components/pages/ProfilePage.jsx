@@ -49,7 +49,7 @@ export default function ProfilePage() {
             }`}
           >
             <BadgeCheck className="h-3.5 w-3.5" />
-            {verified ? "Verified commuter" : pending ? "Pending review" : "Verification pending"}
+            {verified ? "Tier 3 host" : pending ? "Pending review" : profile?.person_verified ? "Tier 2 verified" : profile?.mobile_verified ? "Tier 1 verified" : "Verification pending"}
           </span>
         </div>
         <button

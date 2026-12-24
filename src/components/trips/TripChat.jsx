@@ -61,6 +61,11 @@ export default function TripChat({ bookingId, rideId, otherName }) {
   const onTrips = useRouterState({ select: s => s.location.pathname === "/trips" });
   const [panel, setPanel] = useState(null);
   const [text, setText] = useState("");
+  useEffect(()=>{
+    const open=e=>{if(e.detail===bookingId)setPanel("chat");};
+    window.addEventListener("ridezy-chat",open);
+    return ()=>window.removeEventListener("ridezy-chat",open);
+  },[bookingId]);
   const chat = panel === "chat";
   const end = useRef(null);
   const read = useServerFn(readChat);

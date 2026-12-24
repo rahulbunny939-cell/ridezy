@@ -1,3 +1,5 @@
+import {useNavigate} from "@tanstack/react-router";
+import {toast} from "sonner";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -7,6 +9,21 @@ import { useRideAlerts, showSwNotification } from "@/lib/ride-alerts";
 import { playChime } from "@/lib/chime";
 
 export default function NotificationBell() {
+  const navigate=useNavigate();
+  const [ios,setIos]=useState(false);
+  function openItem(n){
+    setOpen(false);
+    const detail={booking:n.booking_id || n.booking,panel:n.event || n.panel};
+    navigate({to:"/trips"}).then(()=>window.dispatchEvent(new CustomEvent("ridezy-trip",{detail})));
+  }
+  useEffect(()=>{
+    if(/iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone && !localStorage.getItem("ridezy-ios-dismiss"))setIos(true);
+    if(!("serviceWorker" in navigator))return;
+    navigator.serviceWorker.register("/sw.js").catch(()=>{});
+    const receive=e=>{if(e.data?.kind==="open-trip")openItem(e.data);};
+    navigator.serviceWorker.addEventListener("message",receive);
+    return ()=>navigator.serviceWorker.removeEventListener("message",receive);
+  },[]);
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const queryClient = useQueryClient();
@@ -19,23 +36,24 @@ export default function NotificationBell() {
     queryKey: ["notifications"],
     queryFn: () => fetch({ data: {} }),
     refetchInterval: 15000,
+    refetchIntervalInBackground:true,
   });
   const unread = data?.unread ?? 0;
   const items = data?.items ?? [];
 
   // New notification arrived: play the Ridezy chime + fire a system notification.
   useEffect(() => {
-    if (prevUnread.current === null) {
-      prevUnread.current = unread;
-      return;
+    if(!data)return;
+    if(prevUnread.current) {
+      const recent=items.filter(n=>!n.read && !prevUnread.current.has(n.id));
+      if(recent.length && !alerts.muted) playChime();
+      for(const n of recent.reverse()){
+        toast(n.title,{description:n.body,action:{label:"Open",onClick:()=>openItem(n)}});
+        showSwNotification(n);
+      }
     }
-    if (unread > prevUnread.current) {
-      if (!alerts.muted) playChime();
-      const latest = items[0];
-      if (latest) showSwNotification(latest.title, latest.body);
-    }
-    prevUnread.current = unread;
-  }, [unread, items, alerts.muted]);
+    prevUnread.current=new Set(items.map(n=>n.id));
+  },[data]);
 
   useEffect(() => {
     const onClick = (e) => {
@@ -58,6 +76,7 @@ export default function NotificationBell() {
 
   return (
     <div className="relative" ref={ref}>
+      {ios && <aside className="fixed inset-x-3 top-20 z-50 flex items-center gap-2 rounded-xl bg-emerald-900 p-3 text-xs text-white">Tap Share &rarr; Add to Home Screen for instant iPhone ride alerts<button type="button" aria-label="Dismiss" onClick={()=>{setIos(false);localStorage.setItem("ridezy-ios-dismiss","1");}}>&times;</button></aside>}
       <button
         type="button"
         onClick={toggle}
@@ -121,13 +140,13 @@ export default function NotificationBell() {
               <p className="px-4 py-6 text-center text-[12px] text-slate-400">No notifications yet.</p>
             ) : (
               items.map((n) => (
-                <div
+                <button type="button" onClick={()=>openItem(n)}
                   key={n.id}
-                  className={`border-b border-slate-50 px-4 py-3 ${n.read ? "" : "bg-emerald-50/40"}`}
+                  className={`block w-full select-none text-left border-b border-slate-50 px-4 py-3 ${n.read ? "" : "bg-emerald-50/40"}`}
                 >
                   <p className="text-sm font-semibold text-slate-800">{n.title}</p>
                   <p className="mt-0.5 text-[13px] leading-relaxed text-slate-500">{n.body}</p>
-                </div>
+                </button>
               ))
             )}
           </div>

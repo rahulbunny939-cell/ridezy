@@ -21,6 +21,7 @@ import { Route as AuthedFindRouteImport } from './routes/_authed/find'
 import { Route as AuthedOfferRouteImport } from './routes/_authed/offer'
 import { Route as AuthedProfileRouteImport } from './routes/_authed/profile'
 import { Route as AuthedTripsRouteImport } from './routes/_authed/trips'
+import { Route as ApiWhatsappVerifyWebhookRouteImport } from './routes/api/whatsapp-verify-webhook'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -81,6 +82,12 @@ const AuthedTripsRoute = AuthedTripsRouteImport.update({
   path: '/trips',
   getParentRoute: () => AuthedRoute,
 } as any)
+const ApiWhatsappVerifyWebhookRoute =
+  ApiWhatsappVerifyWebhookRouteImport.update({
+    id: '/api/whatsapp-verify-webhook',
+    path: '/api/whatsapp-verify-webhook',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -94,6 +101,7 @@ export interface FileRoutesByFullPath {
   '/offer': typeof AuthedOfferRoute
   '/profile': typeof AuthedProfileRoute
   '/trips': typeof AuthedTripsRoute
+  '/api/whatsapp-verify-webhook': typeof ApiWhatsappVerifyWebhookRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -107,6 +115,7 @@ export interface FileRoutesByTo {
   '/offer': typeof AuthedOfferRoute
   '/profile': typeof AuthedProfileRoute
   '/trips': typeof AuthedTripsRoute
+  '/api/whatsapp-verify-webhook': typeof ApiWhatsappVerifyWebhookRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -122,6 +131,7 @@ export interface FileRoutesById {
   '/_authed/offer': typeof AuthedOfferRoute
   '/_authed/profile': typeof AuthedProfileRoute
   '/_authed/trips': typeof AuthedTripsRoute
+  '/api/whatsapp-verify-webhook': typeof ApiWhatsappVerifyWebhookRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -137,6 +147,7 @@ export interface FileRouteTypes {
     | '/offer'
     | '/profile'
     | '/trips'
+    | '/api/whatsapp-verify-webhook'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -150,6 +161,7 @@ export interface FileRouteTypes {
     | '/offer'
     | '/profile'
     | '/trips'
+    | '/api/whatsapp-verify-webhook'
   id:
     | '__root__'
     | '/'
@@ -164,6 +176,7 @@ export interface FileRouteTypes {
     | '/_authed/offer'
     | '/_authed/profile'
     | '/_authed/trips'
+    | '/api/whatsapp-verify-webhook'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -174,6 +187,7 @@ export interface RootRouteChildren {
   MfaRoute: typeof MfaRoute
   RegisterRoute: typeof RegisterRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  ApiWhatsappVerifyWebhookRoute: typeof ApiWhatsappVerifyWebhookRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -262,6 +276,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedTripsRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/api/whatsapp-verify-webhook': {
+      id: '/api/whatsapp-verify-webhook'
+      path: '/api/whatsapp-verify-webhook'
+      fullPath: '/api/whatsapp-verify-webhook'
+      preLoaderRoute: typeof ApiWhatsappVerifyWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -292,6 +313,7 @@ const rootRouteChildren: RootRouteChildren = {
   MfaRoute: MfaRoute,
   RegisterRoute: RegisterRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  ApiWhatsappVerifyWebhookRoute: ApiWhatsappVerifyWebhookRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

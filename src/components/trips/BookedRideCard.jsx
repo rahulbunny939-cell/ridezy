@@ -1,3 +1,4 @@
+import MeetingPoints from "../rides/MeetingPoints";
 import { reductionFloor } from "@/lib/ride-pricing";
 import { useState } from "react";
 import { BadgeCheck, Bike, CalendarDays, Car, Clock, Flag, HardHat, Link2, Lock, Megaphone, Play, QrCode, ShieldAlert, TrendingDown, XCircle } from "lucide-react";
@@ -9,20 +10,19 @@ import TrustScore from "@/components/rides/TrustScore";
 import UpiQrModal from "@/components/rides/UpiQrModal";
 import ReportBlockModal from "@/components/safety/ReportBlockModal";
 import EmergencySosModal from "@/components/safety/EmergencySosModal";
-import LiveRouteTracker from "@/components/trips/LiveRouteTracker";
+import TripActions from "@/components/trips/TripActions";
 import CalendarSync from "@/components/trips/CalendarSync";
 import MeetupPin from "@/components/trips/MeetupPin";
 import RideRating from "@/components/profile/RideRating";
 import PillionRequestModal from "@/components/pillion/PillionRequestModal";
 import ReductionRequestModal from "@/components/trips/ReductionRequestModal";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 
-export default function BookedRideCard({ booking, reduction, onSettle, onCancel, onStart, onEnd, actingId }) {
+export default function BookedRideCard({ booking, reduction, onSettle, onCancel,  actingId }) {
   const VehicleIcon = booking.vehicle_type === "Bike" ? Bike : Car;
   const [showQr, setShowQr] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [sosOpen, setSosOpen] = useState(false);
-  const [pin, setPin] = useState("");
+
   const [showAlert, setShowAlert] = useState(false);
   const [showReduction, setShowReduction] = useState(false);
   const accepted = booking.status === "accepted";
@@ -41,7 +41,7 @@ export default function BookedRideCard({ booking, reduction, onSettle, onCancel,
   };
 
   return (
-    <article className="rounded-[24px] border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+    <article id={"trip-"+booking.id} className="rounded-[24px] border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
       {accepted && <TripChat bookingId={booking.id} rideId={booking.ride_id} otherName={booking.driver_name} />}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -55,6 +55,7 @@ export default function BookedRideCard({ booking, reduction, onSettle, onCancel,
             <BadgeCheck className="h-3.5 w-3.5 text-emerald-600" />
             {booking.driver_name}
           </p>
+          <MeetingPoints meeting={booking.meeting}/>
           {booking.pickup_junction && (
             <p className="text-[11px] text-emerald-700">{booking.segment_metres ? (booking.segment_metres / 1000).toFixed(1) + " km shared" : "Your pickup: " + booking.pickup_junction}</p>
           )}
@@ -98,21 +99,9 @@ export default function BookedRideCard({ booking, reduction, onSettle, onCancel,
         </div>
       )}
 
-      {accepted && booking.start_pin && (
-        <p className="mt-3 rounded-2xl bg-emerald-50 px-3.5 py-2.5 text-[11.5px] leading-relaxed text-emerald-800 ring-1 ring-emerald-100">
-          Start Ride PIN: <span className="font-heading text-[14px] font-bold tracking-[0.2em]">{booking.start_pin}</span> — your driver will ask for this at pickup.
-        </p>
-      )}
-
       {accepted && (
         <div className="mt-3">
-          <LiveRouteTracker
-            role="pillion"
-            booking={{ id: booking.id }}
-            coords={{ start: { lat: booking.start_lat, lng: booking.start_lng }, end: { lat: booking.end_lat, lng: booking.end_lng } }}
-            pickupLabel={booking.pickup_junction || booking.from_location}
-            dropLabel={booking.to_location}
-          />
+
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <CalendarSync ride={booking} pickupJunction={booking.pickup_junction} coRiderName={booking.driver_name} />
           </div>
@@ -167,67 +156,8 @@ export default function BookedRideCard({ booking, reduction, onSettle, onCancel,
 
       {accepted && (
         <div className="mt-3 space-y-3">
-          {settled ? (
-            <p className="rounded-xl bg-emerald-50 px-3 py-2 text-[11.5px] font-medium text-emerald-800 ring-1 ring-emerald-100">
-              Paid & Settled{booking.payment_method === "upi" ? " via UPI QR" : " in cash"}. Have a safe ride!
-            </p>
-          ) : rideStatus === "completed" || rideStatus === "in_progress" ? (
-            <div className="space-y-2">
-              {rideStatus === "in_progress" && (
-                <button
-                  type="button"
-                  onClick={() => onEnd(booking.id)}
-                  disabled={actingId === booking.id}
-                  className="w-full rounded-full bg-emerald-600 px-3 py-2.5 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
-                >
-                  {actingId === booking.id ? "Ending…" : "End Ride / Reached Destination"}
-                </button>
-              )}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowQr(true)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-700 px-3 py-2.5 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-800"
-                >
-                  <QrCode className="h-3.5 w-3.5" />
-                  Pay via UPI
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSettle(booking.id, "cash")}
-                  disabled={actingId === booking.id}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-2.5 text-[12px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
-                >
-                  {actingId === booking.id ? "Settling…" : "Mark Cash Settled"}
-                </button>
-              </div>
-              <p className="text-[10.5px] text-slate-400">Settle the fuel share with your host — cash or UPI at drop-off.</p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-400">At pickup — enter Start PIN</p>
-              <div className="flex items-center gap-2">
-                <InputOTP maxLength={4} value={pin} onChange={(v) => setPin(v.replace(/\D/g, ""))} inputMode="numeric">
-                  <InputOTPGroup className="gap-1.5">
-                    <InputOTPSlot index={0} className="h-11 w-10 rounded-lg border border-slate-200 bg-white text-[15px] font-semibold text-slate-900 shadow-sm" />
-                    <InputOTPSlot index={1} className="h-11 w-10 rounded-lg border border-slate-200 bg-white text-[15px] font-semibold text-slate-900 shadow-sm" />
-                    <InputOTPSlot index={2} className="h-11 w-10 rounded-lg border border-slate-200 bg-white text-[15px] font-semibold text-slate-900 shadow-sm" />
-                    <InputOTPSlot index={3} className="h-11 w-10 rounded-lg border border-slate-200 bg-white text-[15px] font-semibold text-slate-900 shadow-sm" />
-                  </InputOTPGroup>
-                </InputOTP>
-                <button
-                  type="button"
-                  onClick={() => (pin.length < 4 ? toast.error("Enter the 4-digit Start PIN.") : onStart(booking.id, pin))}
-                  disabled={actingId === booking.id}
-                  className="flex-1 rounded-full bg-emerald-700 px-3 py-2.5 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-60"
-                >
-                  <Play className="mr-1 inline h-3.5 w-3.5" />
-                  {actingId === booking.id ? "Starting…" : "Start Ride"}
-                </button>
-              </div>
-              <p className="text-[10.5px] text-slate-400">Payment unlocks at drop-off once you end the ride.</p>
-            </div>
-          )}
+          <TripActions booking={booking} qr={booking.upi_id ? () => setShowQr(true) : null}/>
+
           {(rideStatus === "completed" || settled) && (
             <RideRating booking={booking} otherName={booking.driver_name} otherId={booking.driver_id} role="rider" />
           )}
@@ -236,7 +166,7 @@ export default function BookedRideCard({ booking, reduction, onSettle, onCancel,
 
       {(accepted || booking.status === "pending") && (
         <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-          <button
+          {rideStatus !== "completed" && <button
             type="button"
             onClick={() => onCancel(booking.id)}
             disabled={actingId === booking.id}
@@ -244,7 +174,7 @@ export default function BookedRideCard({ booking, reduction, onSettle, onCancel,
           >
             <XCircle className="h-3.5 w-3.5" />
             Cancel Booking
-          </button>
+          </button>}
           {accepted && (
             <>
               <button

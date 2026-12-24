@@ -1,3 +1,4 @@
+import MeetingPoints from "./MeetingPoints";
 import SegmentPicker from "./SegmentPicker";
 import { matchStops } from "@/lib/ride-segments";
 import { useState } from "react";
@@ -12,7 +13,7 @@ import { trackRideView } from "@/lib/server-fns";
 export default function RideCard({ ride, onRequest, requesting = false, matchFrom, matchTo }) {
   const isBike = ride.vehicle_type === "Bike";
   const VehicleIcon = isBike ? Bike : Car;
-  const matched = matchStops(ride, matchFrom, matchTo);
+  const matched = ride.match ?? matchStops(ride, matchFrom, matchTo);
   const seatsLeft = matched?.seats ?? Number(ride.available_seats ?? ride.seats_available ?? 0);
   const [showFare, setShowFare] = useState(false);
   const trackView = useServerFn(trackRideView);
@@ -42,7 +43,7 @@ export default function RideCard({ ride, onRequest, requesting = false, matchFro
         </div>
         <div className="shrink-0 text-right">
           <p className="font-heading text-xl font-semibold leading-none text-slate-900">₹{matched?.price ?? ride.price_per_seat}</p>
-          <p className="mt-1 text-xs text-slate-500">{matched ? "Selected stops" : "Full route"} &middot; 100% to host</p>
+          <p className="mt-1 text-xs text-slate-500">{ride.match ? "Your section" : matched ? "Selected stops" : "Full route"} &middot; 100% to host</p>
           <span className="mt-1.5 inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[9.5px] font-semibold text-emerald-700 ring-1 ring-emerald-100">
             Paid directly to host
           </span>
@@ -56,11 +57,12 @@ export default function RideCard({ ride, onRequest, requesting = false, matchFro
           <span className="h-2 w-2 rounded-full border-2 border-slate-300" />
         </div>
         <div className="min-w-0 flex-1 space-y-[18px]">
-          <p className="truncate text-[13.5px] font-medium text-slate-800">{shortLocation(matched?.pickup ?? ride.from_location)}</p>
-          <p className="truncate text-[13.5px] font-medium text-slate-800">{shortLocation(matched?.drop ?? ride.to_location)}</p>
+          <p className="truncate text-[13.5px] font-medium text-slate-800">{shortLocation(ride.match ? matchFrom : matched?.pickup ?? ride.from_location)}</p>
+          <p className="truncate text-[13.5px] font-medium text-slate-800">{shortLocation(ride.match ? matchTo : matched?.drop ?? ride.to_location)}</p>
         </div>
       </div>
 
+      {ride.match && <MeetingPoints meeting={ride.match}/>}
       <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11.5px] text-slate-500">
         <span className="inline-flex items-center gap-1.5">
           <CalendarDays className="h-3.5 w-3.5 text-slate-400" />
@@ -68,7 +70,7 @@ export default function RideCard({ ride, onRequest, requesting = false, matchFro
         </span>
         <span className="inline-flex items-center gap-1.5">
           <Clock className="h-3.5 w-3.5 text-slate-400" />
-          {formatTime(ride.departure_time)}
+          {ride.match && "Host leaves "}{formatTime(ride.departure_time)}
         </span>
         <span className="inline-flex items-center gap-1.5">
           <VehicleIcon className="h-3.5 w-3.5 text-slate-400" />
@@ -119,12 +121,18 @@ export default function RideCard({ ride, onRequest, requesting = false, matchFro
           onClick={() => {
             if (!ride.seats_available) return;
             trackView({ data: { ride_id: ride.id } }).catch(() => {});
+            if(ride.auto_commute){
+              if(!ride.match){document.querySelector(".rz-feed-head")?.scrollIntoView({behavior:"smooth"});return;}
+              const {start,end,origin,destination,price}=ride.match;
+              onRequest(ride,{pickup_index:start,drop_index:end,origin,destination,expected_price:price});
+              return;
+            }
             setShowFare(true);
           }}
           disabled={requesting || !ride.seats_available}
           className="rounded-full bg-emerald-600 px-4 py-2 text-[12.5px] font-semibold text-white transition-all duration-200 hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
         >
-          {!ride.seats_available ? "Full" : ride.route_stops && !requesting ? "Choose stops" : requesting ? "Requesting…" : "Request Seat"}
+          {!ride.seats_available ? "Full" : ride.auto_commute && !ride.match ? "Set locations" : ride.route_stops && !requesting ? "Choose stops" : requesting ? "Requesting…" : "Request Seat"}
         </button>
       </div>
 

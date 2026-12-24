@@ -44,8 +44,9 @@ export default function EditRideModal({ ride, onClose }) {
         </div>
         <form onSubmit={submit} className="mt-4 space-y-4">
           <div className="space-y-1.5">
-            <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">Departure time</Label>
+            <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">{ride.weekly_plan ? "Change time in Manage schedule" : "Departure time"}</Label>
             <Input
+              disabled={!!ride.weekly_plan}
               value={time}
               onChange={(e) => setTime(e.target.value)}
               placeholder="e.g. 9:30 AM"

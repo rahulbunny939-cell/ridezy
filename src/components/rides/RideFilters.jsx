@@ -46,8 +46,8 @@ export default function RideFilters({ filters, onChange }) {
               <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">Starting location</Label>
               <LocationAutocomplete
                 value={filters.from}
-                onChange={(v) => set({ from: v })}
-                onPick={(item) => set({ from: item?.label || "" })}
+                onChange={(v) => set({ from: v, origin:undefined })}
+                onPick={(item) => set({ from: item?.label || "", origin:item?{lat:item.lat,lng:item.lng}:undefined })}
                 placeholder="Search metro, junction, area…"
                 showGps
               />
@@ -57,8 +57,8 @@ export default function RideFilters({ filters, onChange }) {
               <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">Destination</Label>
               <LocationAutocomplete
                 value={filters.to}
-                onChange={(v) => set({ to: v })}
-                onPick={(item) => set({ to: item?.label || "" })}
+                onChange={(v) => set({ to: v, destination:undefined })}
+                onPick={(item) => set({ to: item?.label || "", destination:item?{lat:item.lat,lng:item.lng}:undefined })}
                 placeholder="Search metro, junction, area…"
               />
             </div>

@@ -1,5 +1,4 @@
 import { useState, useCallback } from "react";
-import { LOGO_URL } from "@/lib/brand";
 import { isChimeMuted, setChimeMuted, testChime } from "@/lib/chime";
 
 const ENABLED_KEY = "ridezy_alerts_enabled";
@@ -35,7 +34,7 @@ export function disableAlerts() {
 async function swRegistration() {
   if (!("serviceWorker" in navigator)) return null;
   try {
-    return await navigator.serviceWorker.getRegistration();
+    await navigator.serviceWorker.register("/sw.js"); return await navigator.serviceWorker.ready;
   } catch {
     return null;
   }
@@ -43,16 +42,14 @@ async function swRegistration() {
 
 // Fire a system notification via the service worker (preferred) with a fallback
 // to a plain Notification. Only fires when the user has opted in + granted.
-export async function showSwNotification(title, body) {
-  if (!isAlertsEnabled() || typeof Notification === "undefined" || Notification.permission !== "granted") return;
-  const reg = await swRegistration();
-  try {
-    if (reg && typeof reg.showNotification === "function") {
-      reg.showNotification(title, { body, icon: LOGO_URL, badge: LOGO_URL });
-    } else {
-      new Notification(title, { body, icon: LOGO_URL });
-    }
-  } catch {}
+export async function postAlert(message) {
+  if (!message.close && (!isAlertsEnabled() || typeof Notification === "undefined" || Notification.permission !== "granted")) return;
+  const registration = await swRegistration();
+  registration?.active?.postMessage(message);
+}
+
+export function showSwNotification(n) {
+  return postAlert({kind:'alert',title:n.title,body:n.body,rideId:n.ride_id || n.id,booking:n.booking_id,panel:n.event});
 }
 
 // Shared hook used by the bell drawer and the Profile Ride Alerts card.

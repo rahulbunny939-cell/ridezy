@@ -1,257 +1,71 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { ExternalLink, Lock, MapPin, MapPinned, Navigation } from "lucide-react";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { toast } from "sonner";
-import { useServerFn } from "@tanstack/react-start";
-import { startHeading, stopHeading, updateHostLive, getHostLive } from "@/lib/server-fns";
+import {useEffect,useState,lazy,Suspense} from 'react';
+import {createPortal} from 'react-dom';
+import {useServerFn} from '@tanstack/react-start';
+import {toast} from 'sonner';
+import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
+import {pickupAction} from '@/lib/trip-actions';
+import {postAlert} from '@/lib/ride-alerts';
 
-// Leaflet is heavy — load the map view only when the drawer opens.
-const RouteMapView = lazy(() => import("@/components/trips/RouteMapView"));
+const MapView=lazy(()=>import('./RouteMapView'));
+const active=b=>b.status==='accepted' && b.heading && b.ride_status==='scheduled';
 
-const GPS_DENIED_MSG = "Please open https://ridezy.live in Chrome and allow Location permission.";
-
-const relTime = (ts) => {
-  if (!ts) return "";
-  const mins = Math.max(0, Math.round((Date.now() - new Date(ts).getTime()) / 60000));
-  if (mins < 1) return "Last updated just now";
-  if (mins === 1) return "Last updated 1 min ago";
-  return `Last updated ${mins} mins ago`;
-};
-
-/**
- * Host: a "Start Heading to Pickup" toggle that turns on navigator.geolocation
- * watchPosition, shares the live position with the pillion (throttled), and
- * notifies them by bell + email.
- * Pillion: a "View Route Map" drawer that polls the host's shared live position.
- * Both render a lazy Leaflet route map with See Pickup / See Drop / Google Maps.
- */
-export default function LiveRouteTracker({ role, booking, coords, pickupLabel, dropLabel }) {
-  const isHost = role === "host";
-  const [open, setOpen] = useState(false);
-  const [heading, setHeading] = useState(Boolean(booking?.heading));
-  const [hostLive, setHostLive] = useState(null);
-  const [lastUpd, setLastUpd] = useState(null);
-  const [focus, setFocus] = useState(null);
-  const watchId = useRef(null);
-  const lastSent = useRef(0);
-  const pollRef = useRef(null);
-
-  const startHeadingFn = useServerFn(startHeading);
-  const stopHeadingFn = useServerFn(stopHeading);
-  const updateLiveFn = useServerFn(updateHostLive);
-  const getLiveFn = useServerFn(getHostLive);
-
-  const startWatch = () => {
-    if (!navigator.geolocation) {
-      toast.error("Live location isn't available on this device.");
-      return;
+function Stream({id}){
+  const send=useServerFn(pickupAction);
+  useEffect(()=>{
+    const gps=navigator.geolocation;
+    if(!gps){toast.error('Location sharing is unavailable.');return;}
+    let latest,closed=false,sending=false,last=0;
+    function ping(){
+      if(!latest || sending || closed || Date.now()-latest.timestamp>30000 || latest.timestamp===last)return;
+      const {coords,timestamp}=latest;
+      sending=true;
+      send({data:{id,action:'ping',lat:coords.latitude,lng:coords.longitude,timestamp}})
+        .then(()=>{last=timestamp;}).catch(()=>{}).finally(()=>{sending=false;});
     }
-    watchId.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setHostLive({ lat, lng });
-        setLastUpd(Date.now());
-        const now = Date.now();
-        if (now - lastSent.current > 8000) {
-          lastSent.current = now;
-          updateLiveFn({ data: { booking_id: booking.id, lat, lng } }).catch(() => {});
-        }
-      },
-      () => toast.error(GPS_DENIED_MSG),
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 },
-    );
-  };
+    const receive=p=>{latest=p;if(!last)ping();};
+    const watch=gps.watchPosition(receive,()=>toast.error('Enable GPS to share pickup progress.',{id:'gps'}),{enableHighAccuracy:true,maximumAge:0});
+    const timer=setInterval(()=>{
+      if(latest && latest.timestamp!==last)ping();
+      else gps.getCurrentPosition(p=>{latest=p;ping();},()=>{},{maximumAge:0,timeout:5500,enableHighAccuracy:true});
+    },6000);
+    return ()=>{closed=true;clearInterval(timer);gps.clearWatch(watch);};
+  },[id,send]);
+  return null;
+}
 
-  const stopWatch = () => {
-    if (watchId.current != null) navigator.geolocation.clearWatch(watchId.current);
-    watchId.current = null;
-  };
+function Estimate({b,open}){
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{const tick=setInterval(()=>setNow(Date.now()),1000);return ()=>clearInterval(tick);},[]);
+  const stale=now-Date.parse(b.host_live_at)>30000;
+  const mins=b.eta_minutes;
+  useEffect(()=>{
+    if(Number.isInteger(mins) && !stale) postAlert({kind:'eta',rideId:b.ride_id,booking:b.id,minutes:mins});
+  },[b.id,b.ride_id,mins,stale]);
+  useEffect(()=>()=>{postAlert({kind:'eta',rideId:b.ride_id,close:true});},[b.ride_id]);
+  return <button type="button" onClick={open} className="fixed top-[calc(3.5rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 rounded-full bg-gray-900/95 text-white px-3.5 py-1.5 text-xs font-semibold shadow-lg select-none cursor-pointer whitespace-nowrap">
+    {Number.isInteger(mins)?(stale?'Last seen ~':'Ridezy \u00b7 ~')+mins+' mins away':'Ridezy \u00b7 Waiting for GPS'}
+  </button>;
+}
 
-  const toggleHeading = async () => {
-    if (!isHost) return;
-    if (!heading) {
-      try {
-        await startHeadingFn({ data: { booking_id: booking.id } });
-        setHeading(true);
-        startWatch();
-        toast.success("Pillion notified — heading to pickup. Live location sharing on.");
-      } catch {
-        toast.error("Couldn't start live sharing.");
-      }
-    } else {
-      try {
-        await stopHeadingFn({ data: { booking_id: booking.id } });
-      } catch {}
-      setHeading(false);
-      setHostLive(null);
-      setLastUpd(null);
-      stopWatch();
-      toast.success("Live location sharing turned off.");
-    }
-  };
-
-  // Pillion: poll the host's shared live position continuously while the card
-  // is mounted (not only when the drawer is open) so the live status is
-  // visible on the card itself during the trip.
-  useEffect(() => {
-    if (isHost) return;
-    let alive = true;
-    const pull = async () => {
-      try {
-        const r = await getLiveFn({ data: { booking_id: booking.id } });
-        if (!alive) return;
-        if (r?.heading && typeof r.host_live_lat === "number") {
-          setHostLive({ lat: r.host_live_lat, lng: r.host_live_lng });
-          setLastUpd(r.host_live_at ? new Date(r.host_live_at).getTime() : Date.now());
-        } else {
-          setHostLive(null);
-          setLastUpd(null);
-        }
-      } catch {}
-    };
-    pull();
-    pollRef.current = setInterval(pull, 10000);
-    return () => {
-      alive = false;
-      clearInterval(pollRef.current);
-    };
-  }, [isHost, booking.id]);
-
-  // Stop the host's GPS watch when the card unmounts.
-  useEffect(() => () => stopWatch(), []);
-
-  const hasCoords = coords?.start && coords?.end && typeof coords.start.lat === "number" && typeof coords.end.lat === "number";
-  const gmaps = hasCoords
-    ? `https://www.google.com/maps/dir/?api=1&origin=${coords.start.lat},${coords.start.lng}&destination=${coords.end.lat},${coords.end.lng}`
-    : null;
-
-  return (
-    <>
-      <div className="flex flex-wrap items-center gap-2">
-        {isHost && (
-          <button
-            type="button"
-            onClick={toggleHeading}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold transition-colors ${
-              heading ? "bg-rose-600 text-white hover:bg-rose-700" : "border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-            }`}
-          >
-            <Navigation className="h-3.5 w-3.5" />
-            {heading ? "Stop Live Sharing" : "Start Heading to Pickup"}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-        >
-          <MapPinned className="h-3.5 w-3.5" />
-          {hostLive ? "View Live Host Map" : "View Route Map"}
-        </button>
-        {!isHost && (
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-semibold ring-1 ${
-              hostLive ? "bg-emerald-50 text-emerald-800 ring-emerald-100" : "bg-amber-50 text-amber-800 ring-amber-100"
-            }`}
-          >
-            <span className={`h-1.5 w-1.5 rounded-full ${hostLive ? "animate-pulse bg-emerald-500" : "bg-amber-400"}`} />
-            {hostLive
-              ? `Host is live${lastUpd ? ` · ${relTime(lastUpd)}` : ""}`
-              : "Host hasn't started live sharing"}
-          </span>
-        )}
-        {heading && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-[10.5px] font-semibold text-rose-700 ring-1 ring-rose-100">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500" />
-            Live to pillion
-            {lastUpd && <span className="ml-1 font-normal text-rose-500/80">· {relTime(lastUpd)}</span>}
-          </span>
-        )}
-      </div>
-
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="bottom" className="h-[82vh] gap-0 p-0 sm:max-w-xl">
-          <SheetHeader className="border-b border-slate-100 px-5 py-4">
-            <SheetTitle className="font-heading text-[15px] text-slate-900">
-              {pickupLabel} → {dropLabel}
-            </SheetTitle>
-            {heading && lastUpd && (
-              <p className="mt-1 text-[11px] text-slate-500">{relTime(lastUpd)}</p>
-            )}
-          </SheetHeader>
-          {!isHost && (
-            <div className={`flex items-center gap-2 border-b px-5 py-2.5 text-[11px] font-medium ${hostLive ? "border-emerald-100 bg-emerald-50/60 text-emerald-800" : "border-amber-100 bg-amber-50/70 text-amber-800"}`}>
-              {hostLive ? (
-                <>
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-                  Host is sharing live location{lastUpd ? ` · ${relTime(lastUpd)}` : ""}
-                </>
-              ) : (
-                <>
-                  <Navigation className="h-3.5 w-3.5 shrink-0" />
-                  Your host hasn't started live sharing yet. Ask them to tap "Start Heading to Pickup" to follow their live trip location.
-                </>
-              )}
-            </div>
-          )}
-          <div className="h-[50vh] w-full">
-            <Suspense
-              fallback={<div className="grid h-full place-items-center text-[12px] text-slate-400">Loading map…</div>}
-            >
-              {hasCoords ? (
-                <RouteMapView
-                  start={{ ...coords.start, label: pickupLabel }}
-                  end={{ ...coords.end, label: dropLabel }}
-                  hostLive={hostLive}
-                  focus={focus}
-                />
-              ) : (
-                <div className="grid h-full place-items-center text-[12px] text-slate-400">
-                  Route coordinates unavailable.
-                </div>
-              )}
-            </Suspense>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-5 py-3">
-            <button
-              type="button"
-              onClick={() => setFocus("pickup")}
-              className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-800"
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              See Pickup
-            </button>
-            <button
-              type="button"
-              onClick={() => setFocus("drop")}
-              className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-700"
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              See Drop
-            </button>
-            {gmaps && (
-              <a
-                href={gmaps}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                Track Live in Google Maps
-              </a>
-            )}
-          </div>
-          <div className="flex items-start gap-2 border-t border-slate-100 px-5 py-3 text-[10.5px] leading-relaxed text-slate-500">
-            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
-            <p>
-              Live location is shared only with your confirmed co-rider for this trip. Tip: keep your phone
-              screen on while sharing — some phones pause background GPS when the screen locks. Official site:
-              https://ridezy.live · support@ridezy.live.
-            </p>
-          </div>
-        </SheetContent>
-      </Sheet>
-    </>
-  );
+export default function LiveRouteTracker({offered,booked,focus}){
+  const [map,setMap]=useState(null);
+  useEffect(()=>{
+    const show=e=>setMap(e.detail);
+    window.addEventListener('pickup-map',show);
+    return ()=>window.removeEventListener('pickup-map',show);
+  },[]);
+  useEffect(()=>{if(focus?.panel==='heading')setMap(focus.booking);},[focus]);
+  const rides=booked.filter(active);
+  const selected=rides.find(b=>b.id===map);
+  const first=selected||rides[0];
+  return <>
+    {offered.flatMap(r=>r.requests.filter(active).map(b=><Stream key={b.id} id={b.id}/>))}
+    {first && createPortal(<Estimate key={first.id} b={first} open={()=>setMap(first.id)}/>,document.body)}
+    {selected && <Dialog open onOpenChange={()=>setMap(null)}><DialogContent className="w-[94vw] rounded-2xl">
+      <DialogTitle>Live Pickup Tracker</DialogTitle>
+      <DialogDescription>{selected.pickup_junction || selected.from_location}</DialogDescription>
+      <Suspense fallback="Loading map..."><MapView start={{lat:selected.start_lat,lng:selected.start_lng}}
+        end={{lat:selected.end_lat,lng:selected.end_lng}} hostLive={selected.host_lat!=null?{lat:selected.host_lat,lng:selected.host_lng}:null}/></Suspense>
+    </DialogContent></Dialog>}
+  </>;
 }

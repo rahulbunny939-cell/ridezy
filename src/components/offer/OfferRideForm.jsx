@@ -1,3 +1,4 @@
+import { commuteWeek, DEFAULT_DAYS, WEEKDAYS } from "@/lib/commute-week";
 import { suggestStops } from "@/lib/route-suggestions";
 import { checkCityRoute, CITY_LIMIT } from "@/lib/city-limit";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -52,6 +53,7 @@ const EMPTY = {
   allow_flexible: false,
   allow_highway_pickups: true,
   recurring: false,
+  commuteDays: DEFAULT_DAYS,
   vehicle_model: "",
   vehicle_color: "",
   number_plate: "",
@@ -101,12 +103,19 @@ export default function OfferRideForm() {
   const [serverLimit, setServerLimit] = useState(false);
   const [retry, setRetry] = useState(0);
   const city = form.trip_type === "commute";
+  const daily = city && form.recurring;
+  const datesFor = date => daily ? commuteWeek(date,form.commuteDays) : [date];
+  const scheduled = datesFor(form.date);
+  const firstDate = scheduled[0] || form.date;
+  const scheduleText = scheduled.map(date=>new Date(date+'T00:00:00Z').toLocaleDateString('en-IN',
+    {weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})).join(' \u00b7 ');
   const road = routes.find(r => r.index === selectedRoute);
   const [noRoadAvailable, setNoRoadAvailable] = useState(false);
   const overLimit = city && (serverLimit || ((road || noRoadAvailable) && checkCityRoute(form, road) === "city_limit"));
   const noRoute = !road && !routesLoading && form.start_lat != null && form.end_lat != null;
   const changeType = (trip_type) => {
     setDismissed(false);
+    if(road && trip_type!==form.trip_type)selectRoute(road,trip_type);
     set(trip_type === "intercity" ? { trip_type, plan_type: "one_time", recurring: false } : { trip_type, route_distance_km: road ? String(road.distance_km) : form.route_distance_km });
   };
   const timer = useRef(null);
@@ -189,8 +198,8 @@ export default function OfferRideForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.start_lat, form.start_lng, form.end_lat, form.end_lng, retry]);
 
-  const selectRoute = async (route) => {
-    if (route === road) return;
+  const selectRoute = async (route,mode=form.trip_type) => {
+    if (route === road && mode===form.trip_type) return;
     setDismissed(false);
     setServerLimit(false);
     const version = ++stopVersion.current;
@@ -198,6 +207,7 @@ export default function OfferRideForm() {
     setSelectedRoute(route.index);
     setRoutesLoading(false);
     setForm((f) => ({ ...f, route_distance_km: String(route.distance_km) }));
+    if(mode==="commute"){setLoadingNames(false);return;}
     const samples = suggestStops(route);
     setWaypointOptions(samples);
     setLoadingNames(samples.length > 0);
@@ -239,8 +249,9 @@ export default function OfferRideForm() {
       if (res?.status === "city_limit") { setStep(2); setServerLimit(true); setDismissed(false); return; }
       if (res?.status === "no_route") { setRoutes([]); fail("distance", "Could not verify this route. Retry before publishing."); return; }
       if (res?.status === "past") { fail("time", "Choose a future departure time (IST)."); return; }
-      if (res?.status === "cap") { fail("date", "Daily 4-ride commute cap reached for this date."); return; }
-      if (res?.status === "unverified") { fail("vehicle", "Complete Driving Licence & RC verification in Profile before publishing a ride.", true); return; }
+      if (res?.status === "schedule") { fail("date", "Choose your commute days in Trip details."); return; }
+      if (res?.status === "cap") { fail("date", "You already have 4 rides on "+res.date+". Choose another date."); return; }
+      if (res?.status === "unverified") { fail("vehicle", "Complete Tier 3 in Profile and use your approved registration.", true); return; }
       toast.success("Ride Published! Redirecting to My Trips…");
       navigate({ to: "/trips" });
     },
@@ -254,7 +265,7 @@ export default function OfferRideForm() {
     if (form.end_lat == null) return ["to", "Please select a valid Destination from the dropdown suggestions."];
     if (!form.date) return ["date", "Please select a Departure Date."];
     if (!form.departure_time) return ["time", "Please select a Departure Time."];
-    if (!canDepart(form.date, form.departure_time)) return ["time", "Choose a future departure time (IST)."];
+    if (!canDepart(firstDate, form.departure_time)) return ["time", "Choose a future departure time (IST)."];
     if (!(Number(form.route_distance_km) > 0)) return ["distance", "Choose a route with a valid distance."];
     if (!fare) return ["price", "Select a valid route to calculate your price."];
     if (!form.vehicle_model.trim()) return ["vehicle", "Please select a Vehicle Make & Model."];
@@ -276,11 +287,12 @@ export default function OfferRideForm() {
     }
     if (v) { fail(v[0], v[1]); return; }
     if (profile && profile.verification_status !== "verified" && user?.role !== "admin") {
-      fail("vehicle", "Complete Driving Licence & RC verification in Profile before publishing a ride.", true);
+      fail("vehicle", "Complete Tier 3 host verification in Profile before publishing.", true);
       return;
     }
     const dist = Number(form.route_distance_km) || 0;
     mutation.mutate({
+      ...(city && {route_key:road?.key}),
       route_index: selectedRoute ?? 0,
       trip_type: form.trip_type,
       vehicle_type: form.vehicle_type,
@@ -297,9 +309,10 @@ export default function OfferRideForm() {
       seats: isBike ? 1 : form.seats,
       rate_per_km: form.rate,
       price_per_seat: fare.price_per_seat,
-      stops: waypointOptions.filter(p => waypoints.includes(p.id)).map(({label,lat,lng}) => ({label,lat,lng})),
+      stops: city ? [] : waypointOptions.filter(p => waypoints.includes(p.id)).map(({label,lat,lng}) => ({label,lat,lng})),
       route_distance_km: dist,
       recurring: form.recurring,
+      ...(daily && {commute_days:form.commuteDays}),
       plan_type: form.plan_type,
       women_only: form.women_only,
       office_only: form.office_only,
@@ -352,14 +365,28 @@ export default function OfferRideForm() {
           <PlanTypeSelector
             value={form.plan_type}
             onChange={(v) => { if (weeklyDisabled && v === "daily_commute") return; set({ plan_type: v, recurring: v === "daily_commute" }); }}
+            dayCount={form.commuteDays.length}
             disableDaily={weeklyDisabled}
           />
         </div>
-        <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
-          {form.plan_type === "daily_commute"
-            ? "Daily commute publishes this ride as a Mon–Fri recurring plan (up to 4 rides/day, non-commercial cap)."
-            : "One-time / custom plan publishes a single trip. You can still mark it as a women-only ride below."}
-        </p>
+        {daily ? (
+          <fieldset className="mt-4">
+            <legend className="mb-2 text-sm font-semibold text-emerald-950">Which days do you travel?</legend>
+            <div className="grid grid-cols-7 gap-1 sm:gap-2">
+              {WEEKDAYS.map(day=>{
+                const selected=form.commuteDays.includes(day);
+                return <button key={day} type="button" aria-pressed={selected}
+                  disabled={selected && form.commuteDays.length===1}
+                  onClick={()=>set({commuteDays:WEEKDAYS.filter(d=>d===day ? !selected : form.commuteDays.includes(d))})}
+                  className={"min-h-11 rounded-xl border text-xs font-semibold focus-visible:ring-2 focus-visible:ring-emerald-500 "+
+                    (selected?"bg-emerald-700 border-emerald-700 text-white":"bg-white border-slate-200 text-slate-600")}>
+                  {day}
+                </button>;
+              })}
+            </div>
+            <p className="mt-2 text-xs leading-5 text-slate-600">Choose at least one day. Repeats weekly until paused. Rides open 7 days ahead. Edit days and times in My Trips.</p>
+          </fieldset>
+        ) : <p className="mt-2 text-xs text-slate-500">Publishes one ride on your selected date.</p>}
 
         <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">Vehicle</p>
         <div className="mt-2.5 grid grid-cols-2 gap-2.5">
@@ -426,23 +453,24 @@ export default function OfferRideForm() {
 
         <div className="mt-5 grid gap-4 md:grid-cols-2">
           <div className="space-y-1.5" ref={refs.date}>
-            <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">Date</Label>
-            <TravelDatePicker value={form.date} onChange={date => set({ date, departure_time: canDepart(date, form.departure_time) ? form.departure_time : "" })} className={ring("date")} />
+            <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">{daily ? "Week starting" : "Date"}</Label>
+            <TravelDatePicker value={form.date} onChange={date => set({ date, departure_time: canDepart(datesFor(date)[0], form.departure_time) ? form.departure_time : "" })} className={ring("date")} />
           </div>
           <div className="space-y-1.5 md:col-span-1" ref={refs.time}>
             <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">Departure time (IST)</Label>
             <Input type="hidden" value={form.departure_time} />
             <div className={fieldError === "time" ? "rounded-xl ring-1 ring-rose-300" : ""}>
-              <ClockTimePicker date={form.date} value={form.departure_time} onChange={(v) => set({ departure_time: v })} />
+              <ClockTimePicker date={firstDate} value={form.departure_time} onChange={(v) => set({ departure_time: v })} />
             </div>
           </div>
         </div>
 
+        {daily && scheduleText && <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900"><strong>First 7 days</strong><br/>{scheduleText}</p>}
         {routes.length > 0 && (
           <div className="mt-5">
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-400">Route preview</p>
             <Suspense fallback={<div className="h-60 animate-pulse rounded-2xl border border-slate-200 bg-slate-50" />}>
-              <RouteMapPreview stops={waypointOptions} selectedStops={waypoints} onToggleStop={toggleStop} routes={routes} selectedIndex={selectedRoute} onSelect={(i) => selectRoute(routes[i])} />
+              <RouteMapPreview stops={city?[]:waypointOptions} selectedStops={waypoints} onToggleStop={toggleStop} routes={routes} selectedIndex={selectedRoute} onSelect={(i) => selectRoute(routes[i])} />
             </Suspense>
           </div>
         )}
@@ -460,7 +488,10 @@ export default function OfferRideForm() {
           )}
         </div>
 
-        <div className="mt-5 space-y-2">
+        {city ? <div className="mt-4 rounded-2xl border border-emerald-100 bg-emerald-50 p-4 text-sm text-emerald-900">
+          <strong>Automatic route matching</strong>
+          <p className="mt-1 text-xs leading-5">Stay on your route. Riders walk up to 800 m at each end and pay only for their section. Review both meeting points before accepting.</p>
+        </div> : <div className="mt-5 space-y-2">
           <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">
             Pickup and drop-off stops
           </Label>
@@ -469,7 +500,7 @@ export default function OfferRideForm() {
           <p className="text-[11px] leading-relaxed text-slate-500">
             Riders pay for their section. A seat can be booked again from the previous rider's drop-off.
           </p>
-        </div>
+        </div>}
 
         {form.trip_type === "intercity" && (
           <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4">
@@ -589,23 +620,10 @@ export default function OfferRideForm() {
           </div>
         )}
 
-        <label className={`mt-5 flex cursor-pointer items-start gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/40 p-4 ${weeklyDisabled ? "opacity-50" : ""}`}>
-          <Checkbox
-            checked={form.recurring}
-            disabled={weeklyDisabled}
-            onCheckedChange={(v) => set({ recurring: Boolean(v) })}
-            className="mt-0.5 data-[state=checked]:border-emerald-600 data-[state=checked]:bg-emerald-600"
-          />
-          <span>
-            <span className="flex items-center gap-1.5 text-[13px] font-semibold text-emerald-900">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              Repeat weekly (Mon–Fri daily commute)
-            </span>
-            <span className="mt-0.5 block text-[11.5px] leading-relaxed text-emerald-900/60">
-              {weeklyDisabled ? "Not available for Intercity rides." : "Publishes this ride for the next 5 weekdays. Pause anytime from My Trips."}
-            </span>
-          </span>
-        </label>
+        {city && <div className="mt-5 flex items-center justify-between gap-3 rounded-2xl bg-emerald-50 p-4 text-sm text-emerald-900">
+          <span>{daily ? form.commuteDays.join(", ") : "One-time ride"}</span>
+          <button type="button" className="shrink-0 font-semibold underline" onClick={()=>{goToStep(1);formTop.current?.scrollIntoView({block:"start"});}}>Edit plan</button>
+        </div>}
 
         {isVerifiedFemale ? (
           <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-2xl border border-pink-100 bg-pink-50/50 p-4">
@@ -666,7 +684,8 @@ export default function OfferRideForm() {
       {step === 4 && (
         <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 text-sm md:hidden">
           <p className="font-semibold">{form.from_location} &rarr; {form.to_location}</p>
-          <p className="mt-1">{form.date} &middot; {form.departure_time} IST &middot; {form.seats} {form.seats === 1 ? "seat" : "seats"}</p>
+          {daily && <p className="mt-1 font-semibold text-emerald-800">Repeats weekly. First 7 days: {scheduleText}</p>}
+          <p className="mt-1">{!daily && <>{form.date} &middot; </>}{form.departure_time} IST &middot; {form.seats} {form.seats === 1 ? "seat" : "seats"}</p>
           <p className="mt-2 font-semibold">&#8377;{fare?.ride_total} if full &middot; &#8377;{fare?.price_per_seat} per seat</p>
         </div>
       )}

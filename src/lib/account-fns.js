@@ -21,10 +21,7 @@ const notify = async (db, { userId, title, body }) => {
   try {
     await db.entities.Notification.create({ user_id: userId, title, body, read: false, booking_id: "", ride_id: "" });
   } catch {}
-  try {
-    const email = await userEmail(db, userId);
-    if (email) await db.integrations.Core.SendEmail({ to: email, from_name: "Ridezy", subject: title, body });
-  } catch {}
+
 };
 
 // Soft deactivation: hides the user's rides from search (deactivated accounts are

@@ -1,3 +1,5 @@
+import { SendEmail } from './ride-events.server';
+export function serverClient() { return createClient(url,process.env.SUPABASE_SECRET_KEY,options); }
 import { createClient } from '@supabase/supabase-js';
 import { checked, key, url } from './supabase';
 
@@ -75,7 +77,7 @@ function repository(client, name, user, scoped) {
 function database(client,user,scoped) {
   return {
     entities: Object.fromEntries(Object.keys(tables).map(name => [name,repository(client,name,user,scoped)])),
-    integrations: { Core: { async SendEmail() { throw new Error('Transactional email provider is not configured'); } } },
+    integrations: { Core: { SendEmail } },
   };
 }
 
@@ -97,7 +99,7 @@ export async function authenticate(header) {
   const changeSegment = (ride, action, booking = null, pin = null, available = null) =>
     checked(client.rpc('ridezy_segment_change', { p_ride: ride.id, p_actor: user.id, p_action: action,
       p_booking: booking?.id ?? null, p_pin: pin, p_available: available }));
-  return { user, verifiedPhone, changeSegment, createMatchedBooking, db:database(client,user,false), scoped:database(client,user,true) };
+  return { client, user, verifiedPhone, changeSegment, createMatchedBooking, db:database(client,user,false), scoped:database(client,user,true) };
 }
 
 export async function searchPublicRides(search) {
@@ -113,5 +115,10 @@ export async function searchPublicRides(search) {
   if (!ids.length) return [];
   const inactive = await Profile.filter({ user_id: { $in: ids }, account_status: 'deactivated' });
   const blocked = new Set(inactive.map(p => p.user_id));
-  return guestRides(rides.filter(r => r.created_by_id && !blocked.has(r.created_by_id)), search);
+  const visible=rides.filter(r=>!r.schedule_hold && r.created_by_id && !blocked.has(r.created_by_id));
+  const {matchCommutes}=await import('./commute.server.js');
+  const matches=await matchCommutes(visible,search.origin,search.destination);
+  return [...matches.map(r=>({id:r.id,time:r.departure_time,vehicle:r.vehicle_type,seats:r.match.seats,
+    price:r.match.price,walkIn:r.match.walkIn,walkOut:r.match.walkOut})),
+    ...guestRides(visible.filter(r=>!r.auto_commute),search)].slice(0,20);
 }

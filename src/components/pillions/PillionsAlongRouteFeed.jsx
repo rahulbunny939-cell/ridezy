@@ -49,7 +49,7 @@ export default function PillionsAlongRouteFeed({ ride }) {
     mutationFn: (vars) => accept({ data: vars }),
     onSuccess: (res) => {
       if (res.ok) {
-        toast.success("Ride offered to the pillion! They'll get your Start PIN.");
+        toast.success("Ride confirmed. Open My Trips to start pickup.");
         queryClient.invalidateQueries({ queryKey: ["my-trips"] });
         queryClient.invalidateQueries({ queryKey: ["pillions-along", ride.id] });
       } else toast.error("Could not accept this request right now.");

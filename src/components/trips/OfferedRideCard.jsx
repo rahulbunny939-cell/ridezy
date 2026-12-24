@@ -1,3 +1,4 @@
+import MeetingPoints from "../rides/MeetingPoints";
 import { segmentQuote } from "@/lib/ride-segments";
 import { useState } from "react";
 import { BadgeCheck, Bike, CalendarDays, Car, Clock, Flag, HardHat, QrCode, ShieldAlert, Users, XCircle } from "lucide-react";
@@ -7,7 +8,7 @@ import TripChat from "@/components/trips/TripChat";
 import TrustScore from "@/components/rides/TrustScore";
 import ReportBlockModal from "@/components/safety/ReportBlockModal";
 import EmergencySosModal from "@/components/safety/EmergencySosModal";
-import LiveRouteTracker from "@/components/trips/LiveRouteTracker";
+import TripActions from "@/components/trips/TripActions";
 import CalendarSync from "@/components/trips/CalendarSync";
 import ShareRideButton from "@/components/trips/ShareRideButton";
 import ReturnRideButton from "@/components/trips/ReturnRideButton";
@@ -22,11 +23,7 @@ export default function OfferedRideCard({
   requests = [],
   onRespond,
   respondingId,
-  onLateFee,
-  onLeave,
-  onSettle,
   onCancel,
-  onEnd,
   actingId,
   plan,
   hasPhoto,
@@ -42,7 +39,7 @@ export default function OfferedRideCard({
   const [showPillions, setShowPillions] = useState(false);
 
   return (
-    <article className="rounded-[24px] border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+    <article id={"trip-"+ride.id} className="rounded-[24px] border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
       {requests.filter(r => r.status === "accepted").map(r => (
         <TripChat key={r.id} bookingId={r.id} rideId={ride.id} otherName={r.rider_name} />
       ))}
@@ -133,7 +130,7 @@ export default function OfferedRideCard({
         ) : (
           <ul className="mt-3 space-y-3">
             {requests.map((request) => {
-              const settled = request.payment_status === "paid";
+
               return (
                 <li key={request.id} className="rounded-2xl bg-slate-50/70 p-3">
                   <div className="flex items-center justify-between gap-3">
@@ -162,6 +159,7 @@ export default function OfferedRideCard({
                     <StatusPill status={request.status} />
                   </div>
 
+                  <MeetingPoints meeting={request.meeting}/>
                   {request.status === "pending" && (
                     <div className="mt-3 flex gap-2">
                       <button
@@ -191,79 +189,8 @@ export default function OfferedRideCard({
                           Helmet Check: carry a spare helmet for the pillion / pillion must wear a helmet. Helmets are mandatory.
                         </p>
                       )}
-                      {request.start_pin && (
-                        <p className="rounded-xl bg-emerald-50 px-3 py-2 text-[11.5px] font-medium text-emerald-800 ring-1 ring-emerald-100">
-                          Start Ride PIN: <span className="font-heading text-[14px] font-bold tracking-[0.2em]">{request.start_pin}</span> — ask the pillion for this at pickup.
-                        </p>
-                      )}
-                      <LiveRouteTracker
-                        role="host"
-                        booking={{ id: request.id, heading: request.heading }}
-                        coords={{ start: { lat: ride.start_lat, lng: ride.start_lng }, end: { lat: ride.end_lat, lng: ride.end_lng } }}
-                        pickupLabel={request.pickup_junction || ride.from_location}
-                        dropLabel={request.to_location || ride.to_location}
-                      />
-                      {settled ? (
-                        <p className="rounded-xl bg-emerald-50 px-3 py-2 text-[11.5px] font-medium text-emerald-800 ring-1 ring-emerald-100">
-                          Paid & Settled{request.payment_method === "upi" ? " via UPI QR" : " in cash"}.
-                        </p>
-                      ) : (request.ride_status || "scheduled") === "completed" ? (
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => onSettle(request.id, "upi")}
-                            disabled={actingId === request.id}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-700 px-3 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-60"
-                          >
-                            <QrCode className="h-3.5 w-3.5" />
-                            UPI Received
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onSettle(request.id, "cash")}
-                            disabled={actingId === request.id}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-2 text-[12px] font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-60"
-                          >
-                            Cash Collected (₹{Number(request.price_per_seat || 0) + (Number(request.late_fee) || 0)})
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          <div className="flex flex-wrap gap-2">
-                            {Number(request.late_fee) > 0 ? (
-                              <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-[10.5px] font-semibold text-amber-700 ring-1 ring-amber-100">
-                                Late fee ₹{request.late_fee} added
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => onLateFee(request.id)}
-                                disabled={actingId === request.id}
-                                className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-semibold text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-60"
-                              >
-                                Pillion Late (over 10 mins) — Add ₹20 Late Fee
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => onLeave(request.id)}
-                              disabled={actingId === request.id}
-                              className="inline-flex items-center rounded-full border border-rose-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-rose-700 transition-colors hover:bg-rose-50 disabled:opacity-60"
-                            >
-                              Leave Without Pillion
-                            </button>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => onEnd(request.id)}
-                            disabled={actingId === request.id}
-                            className="w-full rounded-full bg-emerald-700 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-60"
-                          >
-                            {actingId === request.id ? "Ending…" : "End Ride / Reached Destination"}
-                          </button>
-                          <p className="text-[10.5px] text-slate-400">Cash collection unlocks at drop-off once you end the ride.</p>
-                        </div>
-                      )}
+                      <TripActions booking={request} host/>
+
                       {(request.ride_status || "scheduled") === "completed" && (
                         <RideRating booking={request} otherName={request.rider_name} otherId={request.rider_id} role="host" />
                       )}
@@ -300,7 +227,7 @@ export default function OfferedRideCard({
                         );
                       })()}
                       <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-                        <button
+                          {request.ride_status !== "completed" && <button
                           type="button"
                           onClick={() => onCancel(request.id)}
                           disabled={actingId === request.id}
@@ -308,7 +235,7 @@ export default function OfferedRideCard({
                         >
                           <XCircle className="h-3.5 w-3.5" />
                           Cancel Booking
-                        </button>
+                          </button>}
                         <button
                           type="button"
                           onClick={() => setReportFor(request)}

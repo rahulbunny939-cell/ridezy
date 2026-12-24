@@ -5,8 +5,11 @@ import { nitro } from 'nitro/vite';
 import { defineConfig, loadEnv } from 'vite';
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), 'SUPABASE_');
-  if (env.SUPABASE_SECRET_KEY) process.env.SUPABASE_SECRET_KEY = env.SUPABASE_SECRET_KEY;
+  // Only server integrations. Vite's browser envPrefix remains VITE_.
+  const env = loadEnv(mode, process.cwd(), ['SUPABASE_', 'WHATSAPP_', 'RIDEZY_', 'RESEND_', 'EXOTEL_']);
+  for (const [key,value] of Object.entries(env)) {
+    if (value) process.env[key] = value;
+  }
   return {
     server: { port: 3000 },
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },

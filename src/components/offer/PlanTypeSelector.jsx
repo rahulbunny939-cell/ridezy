@@ -1,8 +1,8 @@
 import { CalendarDays, Repeat } from "lucide-react";
 
-export default function PlanTypeSelector({ value, onChange, disableDaily = false }) {
+export default function PlanTypeSelector({ value, onChange, disableDaily = false, dayCount = 6 }) {
   const opts = [
-    { value: "daily_commute", label: "Daily Commute", hint: "Mon–Fri recurring", icon: Repeat },
+    { value: "daily_commute", label: "Daily Commute", hint: dayCount === 7 ? "Every day" : dayCount + (dayCount === 1 ? " day selected" : " days selected"), icon: Repeat },
     { value: "one_time", label: "One-Time / Custom", hint: "Single trip", icon: CalendarDays },
   ];
   return (

@@ -21,19 +21,20 @@ export default function FeedPage() {
   });
   useEffect(() => {try { sessionStorage.removeItem('ridezy-search'); } catch { /* optional */ }}, []);
   const [tripType, setTripType] = useState(search.mode === "intercity" ? "intercity" : "commute");
-  const [filters, setFilters] = useState({...EMPTY_FILTERS, from: search.from || "", to: search.to || "", date: search.date || ""});
+  const [filters, setFilters] = useState({...EMPTY_FILTERS, origin:search.origin,destination:search.destination, from: search.from || "", to: search.to || "", date: search.date || ""});
   const [pendingId, setPendingId] = useState(null);
   const [showPillionAlert, setShowPillionAlert] = useState(false);
   const queryClient = useQueryClient();
   const { user } = useAuth();
 
   const fetchRides = useServerFn(listRides);
-  const { data: rides = [], isLoading } = useQuery({
+  const { data: rides = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["rides", tripType, filters],
     queryFn: () =>
       fetchRides({
         data: {
           trip_type: tripType,
+          ...(tripType==='commute' && {origin:filters.origin,destination:filters.destination}),
           from: filters.from,
           to: filters.to,
           date: filters.date,
@@ -51,6 +52,7 @@ export default function FeedPage() {
       if (res.status === "created") toast.success("Seat requested. The driver will confirm shortly.");
       else if (res.status === "exists") toast.info("You already have a request on this ride.");
       else if (res.status === "own") toast.info("This is your own ride.");
+      else if (res.status === "verify") toast.error("Verify your mobile in Profile. Intercity and Women-Only rides also require Tier 2.");
       else if (res.status === "women_only") toast.error("This is a women-only ride.");
       else if (res.status === "full") toast.error("This section just filled up. Choose different stops.");
       else if (res.status === "invalid_stops") toast.error("Review your stops and fare before requesting again.");
@@ -71,6 +73,9 @@ export default function FeedPage() {
 
       <div className="mt-5 md:mt-6">
         <RideFilters filters={filters} onChange={setFilters} />
+        {tripType==="commute" && <p className="mt-2 px-2 text-xs text-emerald-800">
+          {filters.origin && filters.destination ? "Matching rides with up to 800 m of walking at each end." : "Choose both locations from suggestions or the map to match part of a route."}
+        </p>}
 
         
       </div>
@@ -94,7 +99,7 @@ export default function FeedPage() {
         </Link>
       </div>
 
-      {isLoading ? (
+      {isError ? <button type="button" onClick={()=>refetch()} className="mt-4 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">Could not check routes. Tap to retry.</button> : isLoading ? (
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="h-56 animate-pulse rounded-[24px] border border-slate-200/70 bg-white/70" />

@@ -1,13 +1,11 @@
+import {listPendingVerifications,reviewVerification} from "@/lib/verification-fns";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Check, Flag, ShieldCheck, UserCheck, UserX, X } from "lucide-react";
 import {
-  listPendingVerifications,
-  reviewVerification,
   listReportsForAdmin,
-  confirmGender,
   listNoShowUsers,
 } from "@/lib/server-fns";
 import AdminCounters from "@/components/admin/AdminCounters";
@@ -26,7 +24,6 @@ export default function AdminPage({ role = "user" }) {
   const reportsFn = useServerFn(listReportsForAdmin);
   const noShowFn = useServerFn(listNoShowUsers);
   const reviewFn = useServerFn(reviewVerification);
-  const confirmGenderFn = useServerFn(confirmGender);
 
   const { data: pending = { items: [] }, isLoading: loadingV } = useQuery({
     queryKey: ["admin", "pending"],
@@ -52,15 +49,6 @@ export default function AdminPage({ role = "user" }) {
     onError: () => toast.error("Could not update verification."),
   });
 
-  const confirmG = useMutation({
-    mutationFn: (vars) => confirmGenderFn({ data: vars }),
-    onSuccess: (res) => {
-      if (res.ok) toast.success("Gender confirmed from ID.");
-      else toast.error("Could not confirm gender.");
-      queryClient.invalidateQueries({ queryKey: ["admin", "pending"] });
-    },
-    onError: () => toast.error("Could not confirm gender."),
-  });
 
   const items = pending.items ?? [];
   const isAdmin = role === "admin";
@@ -155,9 +143,9 @@ export default function AdminPage({ role = "user" }) {
                       ) : null}
                     </p>
                     <div className="mt-1.5 space-y-0.5 text-[11px] text-slate-500">
-                      <p>DL: {p.driving_licence_number || "—"}</p>
-                      <p>RC: {p.vehicle_rc_number || "—"}</p>
-                      <p>ID: {p.id_card_type === "college" ? "College" : "Company"} card {p.id_card_uri ? "uploaded" : "—"}</p>
+                      <p>{p.submission?.kind || (p.submission ? "Driving licence and RC" : "Legacy submission: request new photos")}</p>
+                      <p>{p.submission?.dl} {p.submission?.expiry} {p.submission?.plate}</p>
+                      {p.links.map((href,i)=><a key={i} href={href} target="_blank" rel="noreferrer" className="mr-3 text-emerald-700 underline">{(p.submission.tier===2?["Photo ID","Selfie"]:["Licence","RC"])[i]}</a>)}
                     </div>
                   </div>
                   <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-[10.5px] font-semibold text-amber-700 ring-1 ring-amber-100">
@@ -167,8 +155,8 @@ export default function AdminPage({ role = "user" }) {
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => review.mutate({ profile_id: p.id, action: "approve" })}
-                    disabled={review.isPending}
+                    onClick={() => { if (p.submission && window.confirm("I reviewed both photos, confirmed validity, identity and matching details, and verified neither document is Aadhaar.")) review.mutate({profile_id:p.id,submission_id:p.submission.submission_id,screened:true,action:"approve"}); }}
+                    disabled={review.isPending || p.links.length!==2 || !p.links.every(Boolean)}
                     className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-4 py-2 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-800 disabled:opacity-60"
                   >
                     <Check className="h-3.5 w-3.5" />
@@ -176,21 +164,12 @@ export default function AdminPage({ role = "user" }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => review.mutate({ profile_id: p.id, action: "reject" })}
+                    onClick={() => {const reason=window.prompt("Reason for re-upload")?.trim(); if(reason) review.mutate({profile_id:p.id,submission_id:p.submission?.submission_id,reason,action:"reject"});}}
                     disabled={review.isPending}
                     className="inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-white px-4 py-2 text-[12px] font-semibold text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-60"
                   >
                     <X className="h-3.5 w-3.5" />
-                    Reject
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => confirmG.mutate({ profile_id: p.id })}
-                    disabled={confirmG.isPending || p.gender_verified}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-[12px] font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:opacity-60"
-                  >
-                    <UserCheck className="h-3.5 w-3.5" />
-                    {p.gender_verified ? "Gender confirmed" : "Confirm gender from ID"}
+                    Request Re-upload
                   </button>
                 </div>
               </li>

@@ -22,6 +22,7 @@ export default function LandingPage(){
   const [menu,setMenu]=useState(false);
   const [from,setFrom]=useState('');
   const [to,setTo]=useState('');
+  const [origin,setOrigin]=useState(),[destination,setDestination]=useState();
   const [date,setDate]=useState('');
   const today=indiaTime().date;
   const find=useServerFn(publicSearch);
@@ -29,7 +30,7 @@ export default function LandingPage(){
   function submit(e){
     e.preventDefault();
     if (!from.trim() || !to.trim()) return;
-    results.mutate({from:from.trim(),to:to.trim(),date:date||today,mode});
+    results.mutate({...(mode==="commute" && {origin,destination}),from:from.trim(),to:to.trim(),date:date||today,mode});
   }
   function book(rideId){
     try {sessionStorage.setItem('ridezy-search',JSON.stringify({...results.variables,rideId}))}
@@ -61,14 +62,15 @@ export default function LandingPage(){
               <button type="button" key={value} aria-pressed={mode===value} onClick={()=>setMode(value)}>{createElement(Icon,{size:18})}{name}</button>)}
           </div>
           <div className="rz-fields">
-            <LocationAutocomplete landing="From" value={from} onChange={setFrom} placeholder="Pickup location"/>
-            <button className="rz-swap" type="button" aria-label="Swap locations" onClick={()=>{setFrom(to);setTo(from)}}><ArrowRightLeft size={16}/></button>
-            <LocationAutocomplete landing="To" value={to} onChange={setTo} placeholder="Where to?"/>
+            <LocationAutocomplete landing="From" value={from} onChange={v=>{setOrigin(undefined);setFrom(v)}} onPick={p=>setOrigin(p?{lat:p.lat,lng:p.lng}:undefined)} placeholder="Pickup location"/>
+            <button className="rz-swap" type="button" aria-label="Swap locations" onClick={()=>{setFrom(to);setTo(from);setOrigin(destination);setDestination(origin)}}><ArrowRightLeft size={16}/></button>
+            <LocationAutocomplete landing="To" value={to} onChange={v=>{setDestination(undefined);setTo(v)}} onPick={p=>setDestination(p?{lat:p.lat,lng:p.lng}:undefined)} placeholder="Where to?"/>
             <TravelDatePicker landing value={date || today} onChange={setDate} />
             <button className="rz-btn"><Search size={19}/>Search rides</button>
           </div>
         </form>
         <div aria-live="polite" className="my-5">
+          {mode==='commute' && (!origin || !destination) && <p className="text-sm text-emerald-800">Select both locations from suggestions to find pickups within an 800 m walk.</p>}
           {results.isPending && <p>Finding rides...</p>}
           {results.isError && <p>Couldn't load rides. Please search again.</p>}
           {results.isSuccess && <>
@@ -77,7 +79,7 @@ export default function LandingPage(){
             {!results.data.length && <p>No available rides match this search. Try another date or nearby location.</p>}
             {results.data.map(ride => <article key={ride.id} className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4">
               <div><strong>{ride.time} IST &middot; {ride.vehicle}</strong>
-                <p>{ride.seats} {ride.seats === 1 ? 'seat' : 'seats'} available &middot; &#8377;{ride.price} per seat</p>
+                <p>{ride.seats} {ride.seats === 1 ? 'seat' : 'seats'} available &middot; &#8377;{ride.price} per seat</p>{ride.walkIn!=null && <p className="text-xs text-emerald-700">Walk {ride.walkIn} m to pickup &middot; {ride.walkOut} m after drop-off</p>}
               </div>
               <button type="button" className="rz-btn" onClick={()=>book(ride.id)}>Log in to book</button>
             </article>)}
