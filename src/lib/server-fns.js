@@ -1,7 +1,8 @@
 import { commuteWeek, WEEKDAYS, planPatch } from "./commute-week.js";
 import {commuteStops, matchCommutes, publicRoute} from './commute.server.js';
 import { orderedStops, segmentQuote, matchStops } from "./ride-segments.js";
-import { RATES, validRate, pricingFields, reductionFloor } from "./ride-pricing.js";
+import { RATES, rateNow, pricingFields, reductionFloor } from "./ride-pricing.js";
+import { currentRates } from "./prices.server";
 import { haversineKm } from "./city-limit.js";
 import { getRoadRoutes, verifyRoute, verifyCommute } from "./road-routes.server.js";
 import { canDepart, indiaTime } from "./departure";
@@ -9,49 +10,38 @@ import { normalizePlate, plateHint, validateRC } from "./indian-docs";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
-import { notifyMatchingAlerts } from "./ride-events.server";
 import { shortLocation, stripWardPrefix, isGenericCity } from "@/lib/format";
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const first = (value) => (Array.isArray(value) ? value[0] : value?.items?.[0]);
 
-const computeRating = (completed, cancellations) => {
-  if (!completed) return 0;
-  return Math.round((5 - Math.min(1.5, cancellations * 0.25)) * 10) / 10;
-};
-const lowCancellation = (completed, cancellations) => completed > 0 && cancellations <= 1;
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
-import { notify } from './ride-events.server';
-import { eligibleHost, personVerified, basicVerified } from './trust';
-
-const refreshTrust = async (db, userId) => {
-  try {
-    const prof = first(await db.entities.Profile.filter({ user_id: userId }));
-    if (!prof) return;
-    const completed = Number(prof.completed_rides) || 0;
-    const cancellations = Number(prof.cancellations) || 0;
-    const rating = computeRating(completed, cancellations);
-    const low = lowCancellation(completed, cancellations);
-    await db.entities.Profile.update(prof.id, { rating });
-    await db.entities.Ride.updateMany(
-      { created_by_id: userId },
-      { $set: { driver_rating: rating, driver_completed_rides: completed, driver_low_cancellation: low } },
-    );
-  } catch {}
-};
+import { notify, notifyMatchingAlerts, notifyStaff } from './ride-events.server';
+import { lowCancellation, refreshTrust } from './reputation.server';
+import { blockedIds, isBlocked } from './blocks.server.js';
+import { TOO_MANY } from './limits';
+import { withinLimit } from './rate-limit.server';
+import { eligibleHost, nameLocked, personVerified, basicVerified } from './trust';
 
 const walkPoint=z.object({lat:z.number().min(-90).max(90),lng:z.number().min(-180).max(180)}).optional();
 export const publicSearch = createServerFn({ method: "POST" })
   .validator(z.object({
     origin:walkPoint,destination:walkPoint,
-    mode: z.enum(["commute", "intercity"]), date: z.string().date(),
+    mode: z.enum(["commute", "intercity"]), date: z.string().date(), vehicle: z.enum(["Car", "Bike"]).optional(),
     from: z.string().trim().min(1).max(180), to: z.string().trim().min(1).max(180),
   }))
   .handler(async ({ data }) => {
-    const { searchPublicRides } = await import("./database.server");
+    const { searchPublicRides, visitorAllowed } = await import("./database.server");
+    if (!await visitorAllowed("search", 60, 60)) throw new Error(TOO_MANY);
     return searchPublicRides(data);
   });
+
+// No login: the home page and the rules show these too.
+export const getRates = createServerFn({ method: "GET" }).handler(async () => {
+  const { publicRates } = await import("./database.server");
+  return publicRates();
+});
 
 export const listRides = createServerFn({ method: "POST" })
   .middleware([requireUser])
@@ -78,6 +68,8 @@ export const listRides = createServerFn({ method: "POST" })
     if(data.trip_type==="commute" && !data.date)query.date={$gte:todayISO()};
     const page = await db.entities.Ride.filter(query, { sort: "date", limit: data.trip_type==="commute" ? 500 : 60 });
     let items = page.items ?? page;
+    const blocked = await blockedIds(db, context.user.id);
+    items = items.filter((r) => !blocked.has(r.created_by_id));
     try {
       const deactPage = await db.entities.Profile.filter({ account_status: "deactivated" });
       const deactIds = new Set((deactPage.items ?? deactPage).map((p) => p.user_id));
@@ -126,7 +118,7 @@ export const listRides = createServerFn({ method: "POST" })
     const legacy = items.filter(r => !r.route_stops || !fromQ || !toQ || matchStops(r,fromQ,toQ) ||
       (!hitText(toQ,r.to_location,r.route_landmarks) && hitTo(r)));
     const browse = !fromQ && !toQ ? automatic.filter(r=>canDepart(r.date,r.departure_time)) : [];
-    return [...matches,...browse,...legacy].slice(0,20).map(({number_plate,...r})=>publicRoute(r));
+    return [...matches,...browse,...legacy].slice(0,20).map(({number_plate,host_email,...r})=>publicRoute(r));
   });
 
 export const createRide = createServerFn({ method: "POST" })
@@ -181,7 +173,7 @@ export const createRide = createServerFn({ method: "POST" })
 
     const completed = Number(profile?.completed_rides) || 0;
     const cancellations = Number(profile?.cancellations) || 0;
-    const driverRating = computeRating(completed, cancellations);
+    const driverRating = Number(profile?.rating) || 0;
     const driverLow = lowCancellation(completed, cancellations);
 
     const hostName = profile?.name || user.full_name || "Commuter";
@@ -189,7 +181,7 @@ export const createRide = createServerFn({ method: "POST" })
     const check = await verifyRoute(data, data.trip_type);
     if (check?.reason) return { status: check.reason };
     const dist = check.distance;
-    const pricing = pricingFields(dist, data.rate_per_km, seats, data.vehicle_type);
+    const pricing = pricingFields(dist, data.rate_per_km, seats, data.vehicle_type, await currentRates(context.db));
     if (!pricing || pricing.price_per_seat !== data.price_per_seat || dist !== data.route_distance_km)
       return { status: "fare_changed" };
     const auto = data.trip_type==="commute";
@@ -270,6 +262,8 @@ export const requestSeat = createServerFn({ method: "POST" })
     const ride = await db.entities.Ride.get(data.ride_id);
     if (!ride) return { status: "missing" };
     if (ride.created_by_id === user.id) return { status: "own" };
+    // Reads as unavailable, so nobody is told they were blocked.
+    if (await isBlocked(db, user.id, ride.created_by_id)) return { status: "closed" };
     if (ride.status === "closed") return { status: "closed" };
     if (ride.paused || ride.schedule_hold) return { status: "paused" };
     if (Number(ride.seats_available ?? 0) < 1) return { status: "full" };
@@ -461,45 +455,27 @@ export const respondToBooking = createServerFn({ method: "POST" })
     if (!ride || ride.created_by_id !== context.user.id) return { ok: false, reason: "forbidden" };
 
     if (data.action === "decline") {
-      const declined = () => notify(db,{userId:booking.created_by_id,rideId:ride.id,bookingId:booking.id,title:'Seat request declined',body:'Your host could not accept the request.'});
-      if (ride.route_stops) {
-        const reason = await context.changeSegment(ride, "decline", booking);
-        if(reason==='ok') await declined();
-        return {ok:reason === "ok",reason};
-      }
-      if (booking.status !== "pending") return {ok:false,reason:"closed"};
-      await db.entities.Booking.update(booking.id, { status: "declined" });
-      await declined();
-      return { ok: true };
+      const reason = await context.changeSegment(ride, "decline", booking);
+      if (reason === "ok") await notify(db,{userId:booking.created_by_id,rideId:ride.id,bookingId:booking.id,title:'Seat request declined',body:'Your host could not accept the request.'});
+      return { ok: reason === "ok", reason };
     }
     if (booking.status === "accepted") return { ok: true };
+    if (ride.date < indiaTime().date) return { ok: false, reason: "closed" };
+    if (await isBlocked(db, context.user.id, booking.created_by_id)) return { ok: false, reason: "unavailable" };
 
     const passenger = first(await db.entities.Profile.filter({user_id:booking.created_by_id}));
     if (!basicVerified(passenger) || (ride.trip_type==='intercity' && !personVerified(passenger)) ||
         (ride.women_only && !(personVerified(passenger) && passenger.gender==='female' && passenger.gender_verified)))
       return {ok:false,reason:'verify'};
-    let left;
     if (ride.route_stops) {
       if(ride.auto_commute && (!booking.meeting || !canDepart(ride.date,ride.departure_time)))return {ok:false,reason:'closed'};
       const segment = segmentQuote(ride, booking.pickup_index, booking.drop_index);
       if (!segment || booking.price_per_seat !== segment.price) return {ok:false,reason:"invalid_stops"};
-      const reason = await context.changeSegment(ride, "accept", booking);
-      if (reason !== "ok") return {ok:false,reason};
-      left = (await db.entities.Ride.get(ride.id)).seats_available;
-    } else {
-      const seats = Number(ride.seats_available ?? 0);
-      if (booking.status !== "pending" || seats < 1 || await db.entities.Booking.count({ride_id:ride.id,status:"accepted"}) >= ride.seats_total)
-        return {ok:false,reason:"full"};
-      left = seats - 1;
-      await db.entities.Ride.update(ride.id, {seats_available:left,available_seats:left,status:left ? "active":"full"});
-      await db.entities.Booking.update(booking.id, {status:"accepted",number_plate:ride.number_plate || ""});
     }
-
-    // Trust: completed rides go up for both parties.
-    await db.entities.Profile.updateMany({ user_id: ride.created_by_id }, { $inc: { completed_rides: 1 } });
-    await db.entities.Profile.updateMany({ user_id: booking.created_by_id }, { $inc: { completed_rides: 1 } });
-    await refreshTrust(db, ride.created_by_id);
-    await refreshTrust(db, booking.created_by_id);
+    // The database takes the seat in one locked step, so two requests can never share it.
+    const reason = await context.changeSegment(ride, "accept", booking);
+    if (reason !== "ok") return { ok: false, reason };
+    const left = (await db.entities.Ride.get(ride.id)).seats_available;
 
     const pickup = booking.pickup_junction || ride.from_location;
     await notify(db, {
@@ -528,23 +504,13 @@ export const cancelBooking = createServerFn({ method: "POST" })
     const isDriver = ride.created_by_id === user.id;
     const isRider = booking.created_by_id === user.id;
     if (!isDriver && !isRider) return { ok: false, reason: "forbidden" };
-    if (booking.ride_status === "completed") return {ok:false,reason:"completed"};
+    if (["in_progress","completed"].includes(booking.ride_status)) return {ok:false,reason:booking.ride_status};
     if (booking.status === "declined") return { ok: true };
 
     const wasAccepted = booking.status === "accepted";
-    if (ride.route_stops) {
-      const reason = await context.changeSegment(ride, "cancel", booking);
-      if (reason !== "ok") return {ok:false, reason};
-    } else await db.entities.Booking.update(booking.id, { status: "declined", cancelled_by: isDriver ? "driver" : "rider" });
+    const reason = await context.changeSegment(ride, "cancel", booking);
+    if (reason !== "ok") return { ok: false, reason };
     if (booking.heading) await db.entities.Booking.update(booking.id,{heading:false,host_lat:null,host_lng:null,host_live_at:null,eta_minutes:null});
-    if (wasAccepted && !ride.route_stops) {
-      const seats = Number(ride.seats_available ?? 0) + 1;
-      await db.entities.Ride.update(ride.id, {
-        seats_available: seats,
-        available_seats: seats,
-        status: seats <= 0 ? "full" : "active",
-      });
-    }
     if (wasAccepted) {
       await db.entities.Profile.updateMany({ user_id: user.id }, { $inc: { cancellations: 1 } });
       await refreshTrust(db, user.id);
@@ -585,21 +551,58 @@ export const submitReport = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(
     z.object({
-      reported_user_id: z.string().min(1),
+      reported_user_id: z.string().uuid(),
       reported_name: z.string().max(80).optional(),
       reason: z.string().max(500).optional(),
       blocked: z.boolean(),
+      booking_id: z.string().uuid().optional(),
     }),
   )
   .handler(async ({ data, context }) => {
-    const scoped = context.scoped;
+    const { db, scoped, user, client } = context;
+    if (data.reported_user_id === user.id || !await db.entities.User.get(data.reported_user_id)) return { ok: false, reason: "missing" };
+    const reason = data.reason?.trim() || "";
+    const trip = data.booking_id ? await db.entities.Booking.get(data.booking_id) : null;
+    const both = trip && [trip.created_by_id, trip.driver_id];
+    // A block without a reason isn't something staff need to look at.
+    const wanted = Boolean(reason) || !data.blocked;
+    // Ten a day, so nobody can bury other people's reports. A block always works.
+    const open = wanted && await withinLimit(client, "report", user.id, 10, 86400);
+    if (wanted && !open && !data.blocked) return { ok: false, reason: "limit" };
     await scoped.entities.Report.create({
-      reporter_id: context.user.id,
+      reporter_id: user.id,
       reported_user_id: data.reported_user_id,
       reported_name: data.reported_name?.trim() || "",
-      reason: data.reason?.trim() || "",
+      reason,
       blocked: data.blocked,
+      booking_id: both?.includes(user.id) && both.includes(data.reported_user_id) ? trip.id : "",
+      status: open ? "open" : "none",
     });
+    if (open) await notifyStaff(db, ["admin"], "New safety report", `${data.reported_name?.trim() || "Someone"} was reported.`);
+    return { ok: true, sent: open };
+  });
+
+export const listBlockedPeople = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({}))
+  .handler(async ({ context }) => {
+    const reports = await context.scoped.entities.Report.filter({ blocked: true });
+    const people = new Map();
+    for (const r of reports)
+      if (!people.has(r.reported_user_id))
+        people.set(r.reported_user_id, { user_id: r.reported_user_id, name: r.reported_name || "Ridezy user" });
+    return { items: [...people.values()] };
+  });
+
+// Lifts only the caller's own block. The report itself stays for review.
+export const unblockUser = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ user_id: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    await context.scoped.entities.Report.updateMany(
+      { reported_user_id: data.user_id, blocked: true },
+      { $set: { blocked: false } },
+    );
     return { ok: true };
   });
 
@@ -628,96 +631,105 @@ export const markNotificationsRead = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+// Kilometres this person really shared, as a rider and as a host. Only finished rides count, and only the rider's part.
+async function sharedKm(db, userId) {
+  const done = { status: "accepted", ride_status: "completed" };
+  const trips = (await Promise.all([
+    db.entities.Booking.filter({ ...done, created_by_id: userId }),
+    db.entities.Booking.filter({ ...done, driver_id: userId }),
+  ])).flat();
+  const whole = [...new Set(trips.filter((b) => !b.segment_metres).map((b) => b.ride_id).filter(Boolean))];
+  const rides = whole.length ? await db.entities.Ride.filter({ id: { $in: whole } }) : [];
+  const length = Object.fromEntries(rides.map((r) => [r.id, Number(r.route_distance_km) || 0]));
+  return Math.round(trips.reduce((sum, b) => sum + (b.segment_metres ? b.segment_metres / 1000 : length[b.ride_id] || 0), 0));
+}
+
+// Photos are private, so only ever open one from this person's own folder.
+const ownPhoto = (userId, path) => new RegExp(`^${userId}/[a-f0-9-]{36}(\\.jpg)?$`).test(path || "");
+
 export const getProfile = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(z.object({}))
   .handler(async ({ context }) => {
-    const scoped = context.scoped;
-    const db = context.db;
-    const profile = first(await scoped.entities.Profile.filter({ user_id: context.user.id }));
-
-    const myBookingsPage = await db.entities.Booking.filter(
-      { created_by_id: context.user.id, status: "accepted" },
-      { limit: 200 },
-    );
-    const myBookings = myBookingsPage.items ?? myBookingsPage;
-    const rideIds = [...new Set(myBookings.map((b) => b.ride_id).filter(Boolean))];
-    const ridesPage = rideIds.length ? await db.entities.Ride.filter({ id: { $in: rideIds } }, { limit: 200 }) : [];
-    const rides = ridesPage.items ?? ridesPage;
-    const rideMap = Object.fromEntries(rides.map((r) => [r.id, r]));
-    const totalDistance = myBookings.reduce((s, b) => s + Number(rideMap[b.ride_id]?.route_distance_km || 0), 0);
+    const { user, client } = context;
+    const profile = first(await context.scoped.entities.Profile.filter({ user_id: user.id }));
+    const [km, photo] = await Promise.all([
+      sharedKm(context.db, user.id),
+      ownPhoto(user.id, profile?.photo_uri) ? client.storage.from("ridezy-private").createSignedUrl(profile.photo_uri, 3600) : null,
+    ]);
+    const completed = Number(profile?.completed_rides) || 0;
 
     return {
       profile: profile ?? null,
-      fallbackName: context.user.full_name || "",
-      email: context.user.email || "",
+      fallbackName: user.full_name || "",
+      email: user.email || "",
+      photoUrl: photo?.data?.signedUrl || "",
       stats: {
-        completedRides: Number(profile?.completed_rides) || 0,
-        cancellations: Number(profile?.cancellations) || 0,
+        completedRides: completed,
+        lowCancellation: lowCancellation(completed, Number(profile?.cancellations) || 0),
         rating: Number(profile?.rating) || 0,
-        tripsAsRider: myBookings.length,
-        totalDistanceKm: totalDistance,
-        fuelSaved: Math.round(totalDistance * 2),
+        sharedKm: km,
       },
     };
   });
 
+// Photos of the people this person has a confirmed ride with, by user id. They stop when the ride ends or is cancelled.
+export const getRiderPhotos = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({}))
+  .handler(async ({ context }) => {
+    const { db, user, client } = context;
+    const [ridden, hosted, blocked] = await Promise.all([
+      db.entities.Booking.filter({ created_by_id: user.id, status: "accepted" }),
+      db.entities.Booking.filter({ driver_id: user.id, status: "accepted" }),
+      blockedIds(db, user.id),
+    ]);
+    const today = indiaTime().date;
+    const active = (b) => b.ride_status === "in_progress" || (b.ride_status !== "completed" && b.date >= today);
+    const ids = [...new Set([...ridden.filter(active).map((b) => b.driver_id), ...hosted.filter(active).map((b) => b.created_by_id)])]
+      .filter((id) => id && !blocked.has(id));
+    const people = ids.length ? (await db.entities.Profile.filter({ user_id: { $in: ids } })).filter((p) => ownPhoto(p.user_id, p.photo_uri)) : [];
+    if (!people.length) return { photos: {} };
+    const { data } = await client.storage.from("ridezy-private").createSignedUrls(people.map((p) => p.photo_uri), 3600);
+    return { photos: Object.fromEntries((data ?? []).map((link, i) => [people[i].user_id, link.signedUrl]).filter(([, url]) => url)) };
+  });
+
+// Saves only the fields it is given, so each part of Profile can save on its own.
 export const saveProfile = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(
     z.object({
-      name: z.string().min(2).max(60),
+      name: z.string().trim().min(2).max(60),
       phone: z.string().regex(/^[6-9]\d{9}$/),
-      whatsapp_alerts:z.boolean().default(true), email_alerts:z.boolean().default(true),
-      gender: z.enum(["male","female","other",""]).optional(),
-      share_direct_calls:z.boolean().default(false),
-      office_name: z.string().max(90).optional(),
-      upi_id: z.string().max(80).optional(),
-      emergency_contact_number: z.string().max(16).optional(),
-      driving_licence_number: z.string().max(40).optional(),
-      vehicle_rc_number: z.string().trim().max(20).refine(v => !v || validateRC(v), plateHint).transform(normalizePlate).optional(),
-      rc_document_uri: z.string().max(400).optional(),
-      verification_type: z.enum(["licence", "office_id", ""]).optional(),
-      verification_id: z.string().max(60).optional(),
-      document_uri: z.string().max(400).optional(),
-      driving_licence_expiry: z.string().max(20).optional(),
-      photo_uri: z.string().max(400).optional(),
-    }),
+      whatsapp_alerts: z.boolean(),
+      email_alerts: z.boolean(),
+      gender: z.enum(["male", "female", "other", ""]),
+      share_direct_calls: z.boolean(),
+      office_name: z.string().trim().max(90),
+      upi_id: z.string().trim().max(80).regex(/^([\w.-]{2,}@[\w.-]{2,})?$/),
+      emergency_contact_number: z.string().regex(/^(\+?\d{8,15})?$/),
+      photo_uri: z.string().max(120),
+    }).partial(),
   )
   .handler(async ({ data, context }) => {
-    const scoped = context.scoped;
-    const user = context.user;
+    const { scoped, user } = context;
     const existing = first(await scoped.entities.Profile.filter({ user_id: user.id }));
-
-    const verificationId = data.verification_id?.trim() || existing?.verification_id || "";
-    const documentUri = data.document_uri?.trim() || existing?.document_uri || "";
-    const payload = {
-      user_id: user.id,
-      email: user.email || existing?.email || "",
-      name: data.name.trim(),
-      share_direct_calls: data.share_direct_calls,
-      phone: data.phone.replace(/[^\d+]/g, ""),
-      gender: existing?.gender_verified ? existing.gender : data.gender || existing?.gender || "",
-      office_name: data.office_name?.trim() || "",
-      upi_id: data.upi_id?.trim() || "",
-      emergency_contact_number: data.emergency_contact_number?.trim() || "",
-      driving_licence_number: data.driving_licence_number?.trim() || "",
-      driving_licence_expiry: data.driving_licence_expiry?.trim() || existing?.driving_licence_expiry || "",
-      vehicle_rc_number: data.vehicle_rc_number?.trim() || "",
-      rc_document_uri: data.rc_document_uri?.trim() || existing?.rc_document_uri || "",
-      verification_type: data.verification_type || existing?.verification_type || "",
-      verification_id: verificationId,
-      document_uri: documentUri,
-      photo_uri: data.photo_uri?.trim() || existing?.photo_uri || "",
-      whatsapp_alerts:data.whatsapp_alerts,email_alerts:data.email_alerts,
-      mobile_verified: existing?.mobile_verified===true && existing.phone===data.phone.replace(/\D/g,""),
-      verification_status: existing?.verification_status || "unverified",
-    };
+    const oldPhoto = existing?.photo_uri;
+    const changes = { ...data, email: user.email || existing?.email || "" };
+    if (data.photo_uri && !ownPhoto(user.id, data.photo_uri)) throw new Error("Invalid photo");
+    if (existing?.gender_verified) delete changes.gender;
+    // The name staff check against the ID is the name that stays.
+    if (nameLocked(existing)) delete changes.name;
+    // A new number has to be verified again before anyone can call it.
+    if (data.phone && data.phone !== existing?.phone) Object.assign(changes, { mobile_verified: false, share_direct_calls: false });
 
     const saved = existing
-      ? await scoped.entities.Profile.update(existing.id, payload)
+      ? await scoped.entities.Profile.update(existing.id, changes)
       : await scoped.entities.Profile.create({
-          ...payload,
+          name: user.full_name || "Commuter",
+          ...changes,
+          user_id: user.id,
+          verification_status: "unverified",
           licence_verified: false,
           rc_verified: false,
           completed_rides: 0,
@@ -725,16 +737,15 @@ export const saveProfile = createServerFn({ method: "POST" })
           rating: 0,
         });
 
-    await scoped.entities.Ride.updateMany(
-      { created_by_id: user.id },
-      {
-        $set: {
-          driver_name: payload.name,
-          driver_office: payload.office_name,
-          driver_verified: payload.verification_status === "verified",
-        },
-      },
-    );
+    // A replaced or removed photo is deleted, not just hidden.
+    if (data.photo_uri !== undefined && data.photo_uri !== oldPhoto && ownPhoto(user.id, oldPhoto))
+      await context.client.storage.from("ridezy-private").remove([oldPhoto]);
+
+    if (data.name !== undefined || data.office_name !== undefined)
+      await scoped.entities.Ride.updateMany(
+        { created_by_id: user.id },
+        { $set: { driver_name: saved.name, driver_office: saved.office_name || "", driver_verified: saved.verification_status === "verified" } },
+      );
 
     return { profile: saved };
   });
@@ -763,7 +774,7 @@ export const sendChat = createServerFn({ method: "POST" })
       sender_name: profile?.name || user.full_name || "Commuter",
       text: data.text.trim(),
     });
-    await notify(db,{userId:user.id===driverId?riderId:driverId,event:'chat',title:'New chat message',body:'Open your private trip chat.',rideId:ride.id,bookingId:booking.id});
+    await notify(db,{userId:user.id===driverId?riderId:driverId,event:'chat',title:`New message from ${(profile?.name || 'your co-rider').split(' ')[0]}`,body:'Open your trip chat to read it.',rideId:ride.id,bookingId:booking.id});
     return {ok:true};
   });
 
@@ -881,17 +892,6 @@ export const reverseGeocodeBatch = createServerFn({ method: "POST" })
     return { items: out };
   });
 
-export const listReportsForAdmin = createServerFn({ method: "POST" })
-  .middleware([requireUser])
-  .validator(z.object({}))
-  .handler(async ({ context }) => {
-    if (context.user.role !== "admin") return { items: [] };
-    const db = context.db;
-    const page = await db.entities.Report.filter({}, { sort: "-created_date", limit: 50 });
-    const items = page.items ?? page;
-    return { items };
-  });
-
 // --- Reverse geocode (GPS "Use Current Location") --------------------------
 export const reverseGeocode = createServerFn({ method: "POST" })
   .middleware([requireUser])
@@ -923,7 +923,7 @@ export const submitRating = createServerFn({ method: "POST" })
     const db = context.db;
     const booking = await db.entities.Booking.get(data.booking_id);
     if (!booking) return { ok: false, reason: "missing" };
-    if (booking.status !== "accepted") return { ok: false, reason: "not_accepted" };
+    if (booking.status !== "accepted" || booking.ride_status !== "completed") return { ok: false, reason: "not_completed" };
     const isRider = booking.created_by_id === context.user.id;
     const isHost = booking.driver_id === context.user.id;
     if (data.role === "rider" && !isRider) return { ok: false, reason: "forbidden" };
@@ -932,7 +932,9 @@ export const submitRating = createServerFn({ method: "POST" })
       data.role === "rider"
         ? { rider_rating: data.stars, rider_tags: (data.tags || "").trim() }
         : { driver_rating: data.stars, driver_tags: (data.tags || "").trim() };
+    if (Number(booking[data.role === "rider" ? "rider_rating" : "driver_rating"]) > 0) return { ok: false, reason: "rated" };
     await db.entities.Booking.update(booking.id, patch);
+    await refreshTrust(db, isRider ? booking.driver_id : booking.created_by_id);
     return { ok: true };
   });
 
@@ -954,17 +956,6 @@ export const saveBuddy = createServerFn({ method: "POST" })
     await scoped.entities.Buddy.create({ user_id: context.user.id, buddy_user_id: buddyId, buddy_name: buddyName || "" });
     await db.entities.Booking.update(booking.id, { buddy_saved: true });
     return { ok: true };
-  });
-
-export const listNoShowUsers = createServerFn({ method: "POST" })
-  .middleware([requireUser])
-  .validator(z.object({}))
-  .handler(async ({ context }) => {
-    if (context.user.role !== "admin") return { items: [] };
-    const db = context.db;
-    const page = await db.entities.Profile.filter({ no_show_count: { $gte: 3 } }, { limit: 50 });
-    const items = page.items ?? page;
-    return { items };
   });
 
 // --- Pillion Route Request (broadcast to nearby hosts) ---------------------
@@ -1030,7 +1021,8 @@ export const createPillionRequest = createServerFn({ method: "POST" })
           (r.route_landmarks || "").toLowerCase().includes(fromQ) ||
           (r.route_landmarks || "").toLowerCase().includes(toQ),
       );
-      const hostIds = [...new Set(matches.map((r) => r.created_by_id))].filter((id) => id && id !== user.id);
+      const blocked = await blockedIds(db, user.id);
+      const hostIds = [...new Set(matches.map((r) => r.created_by_id))].filter((id) => id && id !== user.id && !blocked.has(id));
       for (const hid of hostIds) {
         await notify(db, {
           userId: hid,
@@ -1069,11 +1061,14 @@ export const listPillionRequests = createServerFn({ method: "POST" })
     const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
     const page = await db.entities.PillionRequest.filter({ status: "open" }, { sort: "-created_date", limit: 40 });
     let items = page.items ?? page;
+    const blocked = await blockedIds(db, context.user.id);
     items = items
+      .filter((r) => !blocked.has(r.created_by_id))
       .filter((r) => new Date(r.created_date || 0) >= new Date(since))
       .filter((r) => (r.date || "") >= todayISO())
       .filter((r) => r.created_by_id !== context.user.id)
-      .slice(0, 20);
+      .slice(0, 20)
+      .map(({ user_email, ...r }) => r);
     return { items };
   });
 
@@ -1101,96 +1096,103 @@ export const acceptPillionRequest = createServerFn({ method: "POST" })
     const seats = isBike ? 1 : Math.min(RATES.Car.maxSeats, Number(latest.seats_total) || 1);
     const { reason, distance: dist } = await verifyCommute(req);
     if (reason) return { ok: false, reason };
-    const pricing = pricingFields(dist, validRate(latest.rate_per_km, latest.vehicle_type) ? latest.rate_per_km : RATES[latest.vehicle_type]?.initial, seats, latest.vehicle_type);
+    const rates = await currentRates(db);
+    const pricing = pricingFields(dist, rateNow(latest.rate_per_km, latest.vehicle_type, rates), seats, latest.vehicle_type, rates);
     if (!pricing) return { ok: false, reason: "no_route" };
     const hostName = profile?.name || user.full_name || "Host";
-    const ride = await scoped.entities.Ride.create({
-      trip_type: "commute",
-      route_type: "commute",
-      plan_type: "one_time",
-      vehicle_type: latest.vehicle_type,
-      vehicle_model: latest.vehicle_model,
-      vehicle_color: latest.vehicle_color || "",
-      number_plate: latest.number_plate || "",
-      helmet_option: isBike ? latest.helmet_option || "extra_helmet" : "",
-      from_location: req.from_location,
-      to_location: req.to_location,
-      start_lat: req.start_lat,
-      start_lng: req.start_lng,
-      end_lat: req.end_lat,
-      end_lng: req.end_lng,
-      date: req.date,
-      departure_time: req.departure_time || latest.departure_time || "",
-      seats_total: seats,
-      seats_available: seats,
-      available_seats: seats,
-      ...pricing,
-      route_landmarks: "",
-      route_distance_km: dist,
-      distance_km: dist,
-      peak_boost: false,
-      women_only: false,
-      office_only: false,
-      allow_flexible: false,
-      views: 0,
-      status: "active",
-      recurring: false,
-      paused: false,
-      driver_id: user.id,
-      driver_name: hostName,
-      host_name: hostName,
-      host_email: user.email || profile?.email || "",
-      driver_office: profile?.office_name || "",
-      driver_verified: profile?.verification_status === "verified",
-      driver_gender: profile?.gender || "",
-      driver_gender_verified: profile?.gender_verified === true,
-      driver_rating: latest.driver_rating || 0,
-      driver_completed_rides: latest.driver_completed_rides || 0,
-      driver_low_cancellation: latest.driver_low_cancellation || false,
-    });
+    // Last check before booking, after the slow route lookup.
+    if (await isBlocked(db, user.id, req.created_by_id)) return { ok: false, reason: "closed" };
+    // Only the first host to accept gets the passenger.
+    if (!await context.claimRequest(req.id)) return { ok: false, reason: "closed" };
+    let booked = false;
+    try {
+      const ride = await scoped.entities.Ride.create({
+        trip_type: "commute",
+        route_type: "commute",
+        plan_type: "one_time",
+        vehicle_type: latest.vehicle_type,
+        vehicle_model: latest.vehicle_model,
+        vehicle_color: latest.vehicle_color || "",
+        number_plate: latest.number_plate || "",
+        helmet_option: isBike ? latest.helmet_option || "extra_helmet" : "",
+        from_location: req.from_location,
+        to_location: req.to_location,
+        start_lat: req.start_lat,
+        start_lng: req.start_lng,
+        end_lat: req.end_lat,
+        end_lng: req.end_lng,
+        date: req.date,
+        departure_time: req.departure_time || latest.departure_time || "",
+        seats_total: seats,
+        // The matched passenger already has one of the seats.
+        seats_available: seats - 1,
+        available_seats: seats - 1,
+        ...pricing,
+        route_landmarks: "",
+        route_distance_km: dist,
+        distance_km: dist,
+        peak_boost: false,
+        women_only: false,
+        office_only: false,
+        allow_flexible: false,
+        views: 0,
+        status: seats > 1 ? "active" : "full",
+        recurring: false,
+        paused: false,
+        driver_id: user.id,
+        driver_name: hostName,
+        host_name: hostName,
+        host_email: user.email || profile?.email || "",
+        driver_office: profile?.office_name || "",
+        driver_verified: profile?.verification_status === "verified",
+        driver_gender: profile?.gender || "",
+        driver_gender_verified: profile?.gender_verified === true,
+        driver_rating: latest.driver_rating || 0,
+        driver_completed_rides: latest.driver_completed_rides || 0,
+        driver_low_cancellation: latest.driver_low_cancellation || false,
+      });
 
-    const pickup = req.pickup_junction || req.from_location;
-    const booking = await context.createMatchedBooking(req, {
-      ride_id: ride.id,
-      driver_id: user.id,
-      driver_name: hostName,
-      rider_name: req.user_name,
-      rider_office: "",
-      rider_verified: false,
-      pickup_junction: pickup,
-      late_fee: 0,
-      payment_status: "unpaid",
-      payment_method: "",
+      const pickup = req.pickup_junction || req.from_location;
+      const booking = await context.createMatchedBooking(req, {
+        ride_id: ride.id,
+        driver_id: user.id,
+        driver_name: hostName,
+        rider_name: req.user_name,
+        rider_office: "",
+        rider_verified: false,
+        pickup_junction: pickup,
+        late_fee: 0,
+        payment_status: "unpaid",
+        payment_method: "",
 
-      number_plate: ride.number_plate || "",
-      status: "accepted",
-      trip_type: "commute",
-      from_location: req.from_location,
-      to_location: req.to_location,
-      date: req.date,
-      departure_time: ride.departure_time,
-      vehicle_type: ride.vehicle_type,
-      vehicle_model: ride.vehicle_model,
-      price_per_seat: ride.price_per_seat,
-    });
+        number_plate: ride.number_plate || "",
+        status: "accepted",
+        trip_type: "commute",
+        from_location: req.from_location,
+        to_location: req.to_location,
+        date: req.date,
+        departure_time: ride.departure_time,
+        vehicle_type: ride.vehicle_type,
+        vehicle_model: ride.vehicle_model,
+        price_per_seat: ride.price_per_seat,
+      });
+      booked = true;
 
-    const left = seats - 1;
-    await db.entities.Ride.update(ride.id, { seats_available: left, available_seats: left, status: left === 0 ? "full" : "active" });
-    await db.entities.PillionRequest.update(req.id, { status: "matched", matched_ride_id: ride.id, matched_host_id: user.id });
-    await db.entities.Profile.updateMany({ user_id: user.id }, { $inc: { completed_rides: 1 } });
-    await db.entities.Profile.updateMany({ user_id: req.created_by_id }, { $inc: { completed_rides: 1 } });
-    await refreshTrust(db, user.id);
-    await refreshTrust(db, req.created_by_id);
-    await notify(db, {
-      userId: req.created_by_id,
-      event:'accepted',title:'Ride Confirmed!',body:hostName+' accepted your ride. Meet at '+pickup+'.',
+      await db.entities.PillionRequest.update(req.id, { matched_ride_id: ride.id });
+      await notify(db, {
+        userId: req.created_by_id,
+        event:'accepted',title:'Ride Confirmed!',body:hostName+' accepted your ride. Meet at '+pickup+'.',
 
-      bookingId: booking.id,
-      rideId: ride.id,
-    });
-    await notify(db,{event:'accepted',userId:user.id,rideId:ride.id,bookingId:booking.id,title:'Ride accepted',body:'Your passenger is confirmed for '+pickup});
+        bookingId: booking.id,
+        rideId: ride.id,
+      });
+      await notify(db,{event:'accepted',userId:user.id,rideId:ride.id,bookingId:booking.id,title:'Ride accepted',body:'Your passenger is confirmed for '+pickup});
 
-    return { ok: true, ride_id: ride.id };
+      return { ok: true, ride_id: ride.id };
+    } catch (error) {
+      if (!booked) await db.entities.PillionRequest.update(req.id, { status: "open", matched_host_id: "" });
+      throw error;
+    }
   });
 
 // --- Host-Safe Ride-Share Reduction -----------------------------------------
@@ -1355,13 +1357,13 @@ export const getReductions = createServerFn({ method: "POST" })
     return { incoming, outgoing };
   });
 
-// --- Host Ride Plan: edit ride + view counter -------------------------------
+// --- Edit ride + view counter -------------------------------
 export const updateRide = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(
     z.object({
       ride_id: z.string().min(1),
-      departure_time: z.string().max(10).optional(),
+      departure_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
       seats_available: z.number().int().min(0).max(RATES.Car.maxSeats).optional(),
     }),
   )
@@ -1371,20 +1373,16 @@ export const updateRide = createServerFn({ method: "POST" })
     if (!ride) return { ok: false, reason: "missing" };
     if (ride.created_by_id !== context.user.id) return { ok: false, reason: "forbidden" };
     const patch = {};
+    if (data.departure_time && data.departure_time !== ride.departure_time && !canDepart(ride.date, data.departure_time)) return {ok:false,reason:"past"};
     if(ride.weekly_plan && data.departure_time && data.departure_time!==ride.departure_time)return {ok:false,reason:'schedule'};
     if (!ride.weekly_plan && data.departure_time) patch.departure_time = data.departure_time;
-    if (ride.route_stops && typeof data.seats_available === "number" && data.seats_available !== ride.seats_available) {
+    const seatsChanged = typeof data.seats_available === "number" && data.seats_available !== ride.seats_available;
+    if (seatsChanged) {
       const reason = await context.changeSegment(ride, "capacity", null, null, data.seats_available);
       if (reason !== "ok") return {ok:false,reason};
-    } else if (!ride.route_stops && typeof data.seats_available === "number") {
-      const taken = await db.entities.Booking.count({ ride_id: ride.id, status: "accepted" });
-      const seats = Math.max(0, Math.min((Number(ride.seats_total) || 1) - taken, data.seats_available));
-      patch.seats_available = seats;
-      patch.available_seats = seats;
-      patch.status = seats <= 0 ? "full" : "active";
     }
     if (Object.keys(patch).length) await db.entities.Ride.update(ride.id, patch);
-    if (Object.keys(patch).length) {
+    if (Object.keys(patch).length || (seatsChanged && !ride.route_stops)) {
       const changed = patch.departure_time && patch.departure_time !== ride.departure_time;
       const rows = await db.entities.Booking.filter({ride_id:ride.id});
       for (const row of rows.filter(b=>['pending','accepted'].includes(b.status))) {
@@ -1407,65 +1405,19 @@ export const trackRideView = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-export const getHostRidePlan = createServerFn({ method: "POST" })
-  .middleware([requireUser])
-  .validator(z.object({}))
-  .handler(async ({ context }) => {
-    const db = context.db;
-    const profile = first(await db.entities.Profile.filter({ user_id: context.user.id }));
-    const myRidesPage = await db.entities.Ride.filter({ created_by_id: context.user.id }, { sort: "-created_date", limit: 50 });
-    const rides = myRidesPage.items ?? myRidesPage;
-    const rideIds = rides.map((r) => r.id);
-    const bookingsPage = rideIds.length
-      ? await db.entities.Booking.filter({ ride_id: { $in: rideIds }, status: "accepted" }, { sort: "created_date", limit: 200 })
-      : [];
-    const bookings = bookingsPage.items ?? bookingsPage;
-    const plans = rides.map((ride) => {
-      const rideBookings = bookings.filter((b) => b.ride_id === ride.id);
-      const total = rideBookings.reduce((s, b) => s + Number(b.price_per_seat || 0), 0);
-      return {
-        ride_id: ride.id,
-        coRiders: rideBookings.length,
-        totalShare: total,
-        seats_total: Number(ride.seats_total) || 0,
-        seats_available: Number(ride.seats_available) || 0,
-        views: Number(ride.views) || 0,
-        date: ride.date,
-        departure_time: ride.departure_time,
-        from_location: ride.from_location,
-        to_location: ride.to_location,
-        riders: rideBookings.map((b) => ({
-          booking_id: b.id,
-          name: b.rider_name,
-          pickup: b.pickup_junction || ride.from_location,
-          drop: ride.to_location,
-          amount: Number(b.price_per_seat) || 0,
-        })),
-      };
-    });
-    return { plans, hasPhoto: Boolean(profile?.photo_uri) };
-  });
-
 // --- Shared, cross-device PWA settings (public-read, admin-write) -----------
-export const getAppConfig = createServerFn({ method: "POST" })
-  .middleware([requireUser])
-  .validator(z.object({}))
-  .handler(async ({ context }) => {
-    const db = context.db;
-    try {
-      const page = await db.entities.AppConfig.filter({ key: "global" }, { limit: 1 });
-      const rec = first(page);
-      return { apk_download_url: rec?.apk_download_url || "" };
-    } catch {
-      return { apk_download_url: "" };
-    }
-  });
+// No login: people install the app from the home page too.
+export const getAppConfig = createServerFn({ method: "GET" }).handler(async () => {
+  const { publicAppConfig } = await import("./database.server");
+  try { return { apk_download_url: (await publicAppConfig())?.apk_download_url || "" }; }
+  catch { return { apk_download_url: "" }; }
+});
 
 export const setAppConfig = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(
     z.object({
-      apk_download_url: z.string().max(400).optional(),
+      apk_download_url: z.union([z.literal(""), z.string().trim().url().startsWith("https://").max(400)]),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -1475,10 +1427,11 @@ export const setAppConfig = createServerFn({ method: "POST" })
     const rec = first(page);
     const payload = {
       key: "global",
-      apk_download_url: data.apk_download_url ?? rec?.apk_download_url ?? "",
+      apk_download_url: data.apk_download_url,
     };
     if (rec) await db.entities.AppConfig.update(rec.id, payload);
     else await db.entities.AppConfig.create(payload);
+    if (data.apk_download_url !== (rec?.apk_download_url ?? "")) await context.log(data.apk_download_url ? "Changed the Android app link" : "Removed the Android app link", data.apk_download_url);
     return { ok: true };
   });
 
@@ -1522,7 +1475,9 @@ export const listPillionsAlongRoute = createServerFn({ method: "POST" })
     const poly = ride.commute_path ?? await osrmPolyline(ride.start_lat, ride.start_lng, ride.end_lat, ride.end_lng);
     const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
     const reqPage = await db.entities.PillionRequest.filter({ status: "open" }, { sort: "-created_date", limit: 60 });
+    const blocked = await blockedIds(db, context.user.id);
     const reqs = (reqPage.items ?? reqPage)
+      .filter((r) => !blocked.has(r.created_by_id))
       .filter((r) => new Date(r.created_date || 0) >= new Date(since))
       .filter((r) => (r.date || "") >= todayISO())
       .filter((r) => r.created_by_id !== context.user.id)

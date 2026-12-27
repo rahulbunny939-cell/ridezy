@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /find
+Disallow: /offer
+Disallow: /trips
+Disallow: /profile
+Disallow: /login
+Disallow: /register
+Disallow: /mfa
+
+Sitemap: https://ridezy.live/sitemap.xml

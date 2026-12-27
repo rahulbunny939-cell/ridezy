@@ -20,7 +20,7 @@ export default function InviteBanner({ userId }) {
     <button
       type="button"
       onClick={share}
-      className="mt-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-emerald-200/70 bg-emerald-50/50 px-4 py-3 text-left transition-colors hover:bg-emerald-50"
+      className="mt-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-emerald-200/70 bg-white px-4 py-3 text-left transition-colors hover:bg-slate-50"
     >
       <span className="flex items-center gap-2.5">
         <span className="grid h-8 w-8 place-items-center rounded-xl bg-emerald-600/10 text-emerald-700">

@@ -1,0 +1,186 @@
+/* Home page only. Colours come from emerald.css; yellow marks what you can move or pick. */
+.rz-home{background:var(--paper);color:var(--ink);min-height:100svh;overflow-x:clip;font-size:17px;line-height:1.55}
+.rz-home :focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.rz-home p{color:var(--hint)}
+.rz-home :is(h1,h2){font-family:Sora,sans-serif;font-weight:700}
+.rz-home h2{font-size:clamp(29px,3.4vw,44px);line-height:1.12;letter-spacing:-.045em}
+.rz-home h3{font-size:19px;font-weight:700;line-height:1.4}
+
+.hm-nav{display:flex;align-items:center;justify-content:space-between;height:78px;position:relative;z-index:3;font-size:15px;font-weight:600}
+.hm-nav nav{display:flex;gap:34px}
+.hm-nav nav a{display:flex;align-items:center;gap:7px}.hm-nav nav svg{color:var(--jade)}
+.hm-nav :is(nav,.hm-account)>a:not(.hm-signup):hover{color:var(--jade)}
+.hm-account{white-space:nowrap;display:flex;align-items:center;gap:18px;font-weight:700}
+.hm-signup{background:var(--ink);color:var(--paper);border-radius:10px;padding:10px 20px}
+
+/* The search sits beside the picture, which runs to the edge of the window. */
+.hm-hero{display:grid;grid-template-columns:clamp(400px,38vw,490px) minmax(0,1fr);gap:clamp(32px,4vw,56px);align-items:center;padding:12px 0 0 max(5%,calc(50% - 580px));scroll-margin:78px}
+.hm-pitch h1{font-size:clamp(38px,4.3vw,58px);line-height:1.05;letter-spacing:-.055em}
+.hm-pitch em{font-style:normal;color:var(--jade)}
+.hm-pitch p{margin-top:14px;font-size:18px}
+.hm-scene{display:block;width:100%;height:640px;object-fit:cover;object-position:62% 50%;border-radius:32px 0 0 32px}
+
+.hm-card{margin-top:26px;background:var(--paper);border:1px solid var(--rule);border-radius:26px;padding:18px;box-shadow:0 20px 50px #102e291a}
+.hm-modes{display:flex;gap:28px;padding:8px 8px 0;font-size:16px;font-weight:650;color:var(--hint)}
+.hm-modes button{min-height:46px;border-bottom:3px solid transparent;border-top:3px solid transparent}
+.hm-modes button[aria-pressed=true]{color:var(--jade);border-bottom-color:currentColor}
+
+.hm-fields{position:relative;padding:8px 8px 6px}
+.hm-fields label{position:relative;display:flex;align-items:center;gap:16px;padding-right:58px;cursor:text}
+.hm-fields label svg{color:var(--jade);flex:none;width:20px}
+.hm-fields label:first-of-type{border-bottom:0}
+.hm-fields label:first-of-type span{border-bottom:1px solid var(--rule)}
+.hm-fields label:first-of-type svg{display:none}
+.hm-fields label:first-of-type::before{content:"";flex:none;width:20px;height:20px;border-radius:50%;border:5px solid var(--leaf)}
+.hm-fields label:first-of-type::after{content:"";position:absolute;left:8px;top:52px;width:4px;height:24px;background:radial-gradient(circle,var(--leaf) 1.75px,transparent 2px) center/4px 8px repeat-y}
+/* Hides the From/To words beside the field; the input keeps its own size and accessible name. */
+.hm-fields label span{flex:1;min-width:0;font-size:0}
+.hm-fields input{display:block;width:100%;height:64px;font-size:18px;font-weight:600;color:var(--ink);background:transparent;text-overflow:ellipsis}
+.hm-fields input::placeholder{color:var(--hint);opacity:1}
+/* The whole field shows focus; an outline on the input alone cuts through its label. */
+.rz-home .hm-fields input:focus-visible{outline:2px solid transparent}
+.hm-fields label:focus-within span{box-shadow:inset 0 -2px 0 var(--leaf);border-bottom-color:var(--leaf)}
+.hm-swap{position:absolute;z-index:1;right:8px;top:50px}
+.hm-when{display:flex;align-items:center;gap:14px;width:100%;min-height:54px;margin:14px 0 18px;padding:10px 16px;border:1.5px solid var(--rule);border-radius:10px;background:var(--hover);text-align:left;transition:border-color .15s,background-color .15s}
+.hm-when:hover,.hm-when[data-state=open]{border-color:var(--jade);background:var(--paper)}
+.hm-when>svg:first-child{color:var(--jade);flex:none}
+.hm-when-text{flex:1;min-width:0;display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.hm-when-text strong{font-size:16px;font-weight:700;color:var(--ink);white-space:nowrap}
+.hm-when-text span{font-size:14px;font-weight:600;color:var(--hint);white-space:nowrap}
+.hm-when>svg:last-child{color:var(--hint);flex:none;transition:transform .15s,color .15s}
+.hm-when[data-state=open]>svg:last-child{transform:rotate(180deg);color:var(--jade)}
+body .hm-when-pop{padding:8px}
+.hm-when-menu{display:grid;gap:4px}
+.hm-when-opt{display:flex;align-items:center;gap:12px;width:100%;padding:11px 12px;border-radius:12px;text-align:left;transition:background-color .12s}
+.hm-when-opt:hover,.hm-when-opt:focus-visible{background:var(--hover)}
+.hm-when-opt[aria-selected=true]{background:var(--hover)}
+.hm-when-ico{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--hover);color:var(--jade);flex:none}
+.hm-when-opt[aria-selected=true] .hm-when-ico{background:var(--paper)}
+.hm-when-copy{flex:1;min-width:0}
+.hm-when-copy strong{display:block;font-size:15px;font-weight:700;color:var(--ink);line-height:1.3}
+.hm-when-copy small{display:block;font-size:13px;font-weight:500;color:var(--hint);line-height:1.3;margin-top:2px}
+.hm-when-check{color:var(--jade);flex:none}
+.hm-when-arrow{color:var(--hint);flex:none}
+.hm-when-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--rule)}
+.hm-when-head button{display:inline-flex;align-items:center;gap:4px;padding:6px 8px;border-radius:8px;font-size:13px;font-weight:700;color:var(--jade)}
+.hm-when-head button:hover{background:var(--hover)}
+.hm-when-head span{font-size:14px;font-weight:700;color:var(--ink);padding-right:6px}
+.rz-home .hm-only{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font-size:16px;font-weight:650;line-height:1.35;color:var(--ink)}
+.hm-only small{display:block;font-size:14px;font-weight:500;color:var(--hint)}
+.hm-only button{flex:none;min-height:44px;color:var(--jade);font-weight:700;text-decoration:underline;text-underline-offset:4px}
+
+.hm-drive{padding:20px 8px 6px}
+.hm-car{position:relative;height:172px}
+.hm-car>svg{position:absolute;inset:0;width:100%;height:100%}
+.hm-wheel{fill:#102e29}.hm-floor{fill:var(--paper)}
+.night .hm-wheel{fill:#77807f}
+.hm-car>:is(button,span){position:absolute;display:grid;place-items:center;width:56px;height:44px;border-radius:12px}
+.hm-car>.hm-you{left:51%;top:92px;height:54px;background:var(--ink);color:var(--paper);font-size:14px;font-weight:700}
+.hm-car>button{left:14%;border:2px solid #7d918c;background:var(--paper)}
+.hm-car>button[aria-pressed=true]{background:var(--sun);border-color:var(--sun);color:#102e29}
+.hm-car>button[aria-label="Front seat"]{left:51%;top:26px;height:54px}
+.hm-car>button[aria-label$=left]{top:18px}
+.hm-car>button[aria-label$=middle]{top:64px}
+.hm-car>button[aria-label$=right]{top:110px}
+.hm-earn{margin:16px 0}
+.hm-earn strong{font:700 46px/1 Sora,sans-serif;letter-spacing:-.06em}
+.hm-earn p:first-child{display:flex;align-items:center;gap:16px;color:var(--ink);font-weight:600;line-height:1.35}
+.hm-earn p+p{margin-top:10px;font-size:16px}
+
+.hm-results>*{margin-top:12px}
+.rz-home .hm-results h2{margin-top:28px;font-size:22px}
+.hm-results article{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--rule);border-radius:16px;padding:16px 18px}
+.hm-results article p{font-size:15px}
+
+.hm-install,.hm-rail{display:none}
+.hm-route>section{padding-top:96px;scroll-margin:-40px}
+/* What it costs: the price on the left, what changes it on the right. */
+.hm-fare{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:72px}
+.hm-fare h2{grid-column:1/-1}
+.hm-price{display:contents}
+.hm-price>p{grid-area:2/1/6/2;align-self:end;font-size:19px;white-space:nowrap}
+.hm-price>div{justify-self:start;margin:28px 0}
+.hm-price strong{font:700 clamp(84px,11vw,148px)/.95 Sora,sans-serif;letter-spacing:-.07em;font-variant-numeric:tabular-nums;color:var(--ink);margin:0 12px 0 -6px}
+.hm-fare>:not(h2,.hm-price){grid-column:2}
+.hm-fare>p{margin-top:14px}
+.hm-fare input{display:block;appearance:none;width:100%;height:20px;border-radius:10px;cursor:pointer}
+.hm-fare input::-webkit-slider-thumb{appearance:none;width:46px;height:46px;border-radius:50%;background:var(--sun);border:5px solid white;box-shadow:0 2px 10px #102e2955}
+.hm-fare input::-moz-range-thumb{width:36px;height:36px;border-radius:50%;background:var(--sun);border:5px solid white;box-shadow:0 2px 10px #102e2955}
+.hm-scale{display:flex;justify-content:space-between;margin-top:20px;font-size:15px;color:var(--hint)}
+/* One morning, along a route. */
+.hm-trip ol{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;margin-top:36px}
+.hm-trip ol::before{content:"";position:absolute;left:14px;right:22%;top:12px;border-top:4px dotted var(--leaf)}
+.hm-trip li::before{content:"";position:relative;display:block;width:28px;height:28px;border-radius:50%;border:5px solid var(--leaf);background:var(--paper);margin-bottom:18px}
+.hm-trip li:last-child::before{border-color:var(--sun);background:var(--sun)}
+.hm-trip time{font:600 20px/1.3 Sora,sans-serif;letter-spacing:-.03em;color:var(--hint)}
+.hm-safety{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:clamp(36px,6vw,72px);align-items:center}
+.hm-safety img{width:100%;height:420px;object-fit:cover;object-position:50% 12%;border-radius:170px 170px 24px 24px}
+.hm-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:30px 40px;margin-top:32px}
+.hm-facts p,.hm-trip li p{margin-top:4px}
+.hm-footer{color:var(--hint);font-size:15px}
+.hm-footer>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px 32px;padding:22px 0}
+.hm-footer span{margin-right:auto}
+.hm-footer a{min-height:44px;display:flex;align-items:center;color:var(--ink)}
+.hm-footer a:hover{color:var(--jade)}
+
+@media(min-width:801px) and (max-width:1100px){
+  .hm-nav nav{gap:20px}.hm-account{gap:12px}
+  .hm-fare{column-gap:40px}
+}
+
+/* Phones: one short, app-like screen with the main action first. */
+@media(max-width:800px){
+  .rz-home{font-size:16px}
+  .rz-home>.hm-nav,.hm-hero,.hm-route,.hm-footer>div{width:100%;max-width:520px;margin-inline:auto;padding-inline:20px}
+  .hm-nav{height:62px}.hm-nav nav,.hm-pitch p,.hm-wide{display:none}
+  .hm-nav .rz-brand{font-size:23px}.hm-nav .rz-brand svg{width:32px;height:32px}
+  .hm-account{gap:10px}.hm-signup{padding:0 16px}.hm-account a{display:flex;align-items:center;min-height:44px}
+  .hm-hero{display:block;padding:14px 14px 0;scroll-margin:0}
+  .hm-pitch{padding:0 6px}
+  .hm-pitch h1{font-size:clamp(34px,11.2vw,50px);line-height:1.04}
+  .hm-hero picture{display:none}
+  .hm-card{margin-top:22px;padding:14px;border-radius:24px;box-shadow:0 16px 40px #102e2924}
+  .hm-modes{padding:6px 6px 0;gap:22px;font-size:15px}.hm-modes button{min-height:44px}
+  .hm-fields{padding:6px 6px 4px}
+  .hm-fields label{gap:14px;padding-right:52px}
+  .hm-fields input{height:56px;font-size:17px}
+  .hm-fields label:first-of-type::after{top:45px;height:24px}
+  .hm-swap{right:6px;top:40px}
+  .hm-when{margin:12px 0 16px;min-height:50px;padding:8px 14px}
+  .hm-when-text strong{font-size:15px}
+  .hm-when-text span{font-size:13px}
+  .hm-drive{padding:16px 6px 4px}
+  .hm-earn{margin:12px 0}.hm-earn p:first-child{gap:14px;font-size:15px}
+  .hm-earn strong{font-size:42px}.hm-earn p+p{font-size:14px;margin-top:6px}
+  .hm-results{max-width:520px}
+  .hm-install{display:flex;width:calc(100% - 28px);max-width:492px;margin:26px auto 0}
+  .rz-home h2{font-size:clamp(25px,7.4vw,31px);line-height:1.14;text-wrap:balance}
+  /* A dotted route runs beside the cost and ends at the safety stop. The marker on it travels with the scroll. */
+  .hm-route{position:relative;display:grid;grid-template-columns:minmax(0,1fr)}
+  .rz-home>main>.hm-route{padding-left:58px}
+  .hm-rail{display:block;position:absolute;grid-row:1/2;left:28px;top:0;bottom:-71px;border-left:4px dotted var(--leaf)}
+  .hm-rail span{position:sticky;z-index:1;top:59vh;margin:42px 0 -3px -18px;width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:var(--sun);color:#102e29;border:4px solid var(--paper)}.hm-rail svg{width:18px}
+  .hm-stop,.hm-safety h2{position:relative}
+  :is(.hm-stop,.hm-safety h2)::before{content:"";position:absolute;left:-41px;top:3px;width:26px;height:26px;border-radius:50%;border:5px solid var(--leaf);background:var(--paper)}
+  .hm-safety h2::before{border-color:var(--sun)}
+  .hm-scale,.hm-safety img,.hm-facts p{display:none}
+  .hm-route>.hm-fare{display:block;padding:42px 0 0;scroll-margin:10px}
+  .hm-price{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin:14px 0 20px}
+  .hm-price>div{margin:0}
+  .hm-price p{flex:1;min-width:0;font-size:17px;white-space:nowrap}
+  .hm-price strong{display:block;margin:0 0 0 -4px;font-size:clamp(88px,28vw,132px)}
+  .hm-price span{display:flex;align-items:center;min-height:52px;line-height:1.25;white-space:normal}
+  .hm-fare input{height:18px}
+  .hm-fare>p{margin-top:24px;font-size:15px}
+  .hm-route>.hm-safety{display:block;padding:42px 0 26px}
+  .hm-facts{display:block;margin-top:14px}
+  .hm-facts div{display:flex;align-items:center;min-height:56px}.hm-facts div+div{border-top:1px solid var(--rule)}
+  .rz-home .hm-facts h3{font-size:17px}
+  .hm-footer{border-top:1px solid var(--rule);font-size:14px}.hm-footer>div{gap:0 22px;padding-block:10px 22px}
+  .hm-footer span{width:100%;order:1}
+}
+
+@media(max-width:360px){
+  .hm-nav .rz-brand{font-size:20px;letter-spacing:-1.2px}.hm-nav .rz-brand svg{width:28px;height:28px}
+  .hm-account{gap:6px;font-size:14px}.hm-signup{padding:0 10px}
+}

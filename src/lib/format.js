@@ -1,3 +1,6 @@
+// 98765 43210
+export const spacedPhone = (number) => number?.replace(/^(\d{5})(\d{5})$/, "$1 $2");
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 

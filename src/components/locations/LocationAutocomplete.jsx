@@ -1,5 +1,4 @@
 import { lazy, Suspense, useId, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { Briefcase, Clock, Crosshair, House, MapPin, MapPinned, Navigation, Pencil, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
@@ -119,7 +118,7 @@ export default function LocationAutocomplete({ value, onChange, onPick, placehol
   }
   function row(item, recent = false) {
     return <button key={item.label} type="button" className="place-row" onClick={()=>select(item)}>
-      {recent ? <Clock/> : <MapPin/>}
+      <span className="place-ico">{recent ? <Clock/> : <MapPin/>}</span>
       <span>{item.label.split(",")[0]}<small>{item.label.split(",").slice(1).join(",").trim()}</small></span>
     </button>;
   }
@@ -163,7 +162,7 @@ export default function LocationAutocomplete({ value, onChange, onPick, placehol
           disabled={locating} onClick={()=>{setBook(loadPlaces(key));setOpen(true);locate(false);}}><Crosshair size={18}/></button>}
       </div>}
     </PopoverAnchor>
-    <PopoverContent id={panelId} ref={panel} className="place-panel" align="start" collisionPadding={10}
+    <PopoverContent id={panelId} ref={panel} className="place-panel" side="bottom" align="start" sideOffset={8} collisionPadding={10}
       aria-label="Choose a location" onOpenAutoFocus={e=>e.preventDefault()} onCloseAutoFocus={e=>e.preventDefault()}
       onInteractOutside={e=>{if(anchor.current?.contains(e.target)) e.preventDefault();}}>
       {editing && <div className="place-title">Save {editing}<button type="button" onClick={()=>edit("")}>Cancel</button></div>}
@@ -176,12 +175,13 @@ export default function LocationAutocomplete({ value, onChange, onPick, placehol
       {!editing && !near && <div className="place-saved">
         {["Home","Work"].map(slot=><div key={slot}>
           <button type="button" onClick={()=>book[slot] ? select(book[slot]) : edit(slot)}>
-            {slot==="Home"?<House/>:<Briefcase/>}<span>{slot}<small>{book[slot]?.label || "Add place"}</small></span>
+            <span className="place-ico">{slot==="Home"?<House/>:<Briefcase/>}</span>
+            <span>{slot}<small>{book[slot]?.label || "Add place"}</small></span>
           </button>
-          {book[slot] && <button type="button" aria-label={"Edit "+slot} onClick={()=>edit(slot)}><Pencil/></button>}
+          {book[slot] && <button type="button" className="place-edit" aria-label={"Edit "+slot} onClick={()=>edit(slot)}><Pencil/></button>}
         </div>)}
       </div>}
-      {editing && book[editing] && <button className="place-row" type="button" onClick={()=>{update({...book,[editing]:undefined});edit("");}}><X/>Remove {editing}</button>}
+      {editing && book[editing] && <button className="place-row" type="button" onClick={()=>{update({...book,[editing]:undefined});edit("");}}><span className="place-ico"><X/></span><span>Remove {editing}</span></button>}
       {near && <div className="place-title">Nearby places</div>}
       {status && <p role="status">{status}</p>}
       {items.map(item=>row(item))}
@@ -189,10 +189,11 @@ export default function LocationAutocomplete({ value, onChange, onPick, placehol
         <div className="place-title">Recent searches<button type="button" onClick={()=>update({...book,recent:[]})}>Clear all</button></div>
         {recent.map(item=>row(item,true))}
       </>}
-      {!near && query.length<2 && !recent.length && <p>Type at least two letters to search across India.</p>}
-      <p>Saved on this device · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></p>
+      {items.length > 0 && <p className="place-foot">
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
+      </p>}
     </PopoverContent>
-    {pin && createPortal(<Suspense fallback={null}><PinDropMap initial={gps || bias}
-      onClose={()=>setPin(false)} onConfirm={item=>{setPin(false);select(item);}}/></Suspense>, document.body)}
+    {pin && <Suspense fallback={null}><PinDropMap initial={gps || bias}
+      onClose={()=>setPin(false)} onConfirm={item=>{setPin(false);select(item);}}/></Suspense>}
   </Popover>;
 }

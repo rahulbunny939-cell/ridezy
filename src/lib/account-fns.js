@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
+import { checked } from "./supabase";
+import { leaveTrips } from "./leave-trips.server";
 
 const first = (value) => (Array.isArray(value) ? value[0] : value?.items?.[0]);
 
@@ -33,6 +35,34 @@ export const deactivateAccount = createServerFn({ method: "POST" })
     const scoped = context.scoped;
     const profile = first(await scoped.entities.Profile.filter({ user_id: context.user.id }));
     if (profile) await scoped.entities.Profile.update(profile.id, { account_status: "deactivated" });
+    return { ok: true };
+  });
+
+// Deletes the account for good. Each step can run again, so a failed try can simply be repeated.
+export const deleteAccount = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({}))
+  .handler(async ({ context }) => {
+    const { db, user, client } = context;
+    if (user.role && user.role !== "user") return { ok: false, reason: "staff" };
+    const trips = (await Promise.all(["created_by_id", "driver_id"].map((side) =>
+      db.entities.Booking.filter({ status: "accepted", [side]: user.id })))).flat();
+    if (trips.some((b) => b.ride_status === "in_progress" || (b.ride_status === "completed" && !["paid", "not_paid"].includes(b.payment_status))))
+      return { ok: false, reason: "open_trip" };
+
+    if ((await leaveTrips(context, user.id)).length) return { ok: false, reason: "open_trip" };
+
+    const files = client.storage.from("ridezy-private");
+    for (const folder of [user.id, `${user.id}/verification`]) {
+      let found;
+      do {
+        // Folders are listed too, but without an id.
+        found = (await checked(files.list(folder, { limit: 100 }))).filter((f) => f.id).map((f) => `${folder}/${f.name}`);
+        if (found.length) await checked(files.remove(found));
+      } while (found.length);
+    }
+    await checked(client.rpc("ridezy_erase_user", { uid: user.id }));
+    await checked(client.auth.admin.deleteUser(user.id));
     return { ok: true };
   });
 

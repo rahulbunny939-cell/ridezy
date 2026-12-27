@@ -1,29 +1,10 @@
-"use client";
-import { useTheme } from "next-themes"
-import { Toaster as Sonner } from "sonner"
+import { Toaster as Sonner } from "sonner";
 
-const Toaster = ({
-  ...props
-}) => {
-  const { theme = "system" } = useTheme()
-
-  return (
-    (<Sonner
-      theme={theme}
-      className="toaster group"
-      toastOptions={{
-        classNames: {
-          toast:
-            "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
-          description: "group-[.toast]:text-muted-foreground",
-          actionButton:
-            "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
-          cancelButton:
-            "group-[.toast]:bg-muted group-[.toast]:text-muted-foreground",
-        },
-      }}
-      {...props} />)
-  );
-}
-
-export { Toaster }
+// Short alerts in Ridezy's colours, in light and dark.
+export const Toaster = () => (
+  <Sonner position="top-center" style={{ "--normal-bg": "var(--ink)", "--normal-text": "var(--paper)", "--normal-border": "var(--ink)", "--border-radius": "14px", fontFamily: "inherit" }}
+    toastOptions={{
+      style: { fontSize: 15, padding: "14px 16px", pointerEvents: "auto" },
+      classNames: { description: "!text-paper", actionButton: "!h-9 !rounded-[10px] !bg-paper !px-3.5 !text-[15px] !font-bold !text-ink" },
+    }} />
+);

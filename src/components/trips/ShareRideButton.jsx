@@ -21,10 +21,10 @@ export default function ShareRideButton({ ride }) {
     <button
       type="button"
       onClick={share}
-      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-600 transition-colors hover:border-emerald-200 hover:text-emerald-700"
+      className="inline-flex min-h-11 items-center gap-2 rounded-full border border-rule bg-paper px-4 text-sm font-bold text-ink hover:border-jade hover:text-jade"
     >
       <Share2 className="h-3.5 w-3.5" />
-      Share Ride
+      Share ride
     </button>
   );
 }

@@ -7,11 +7,8 @@
 // to a protocol-relative "//evil.com" when assigned to location.href, so the
 // resolved path must start with exactly one "/" and contain no backslash.
 //
-// An auth page is never a destination: coming back to /reset-password?token=…
-// would carry a live one-time credential through the login round-trip (and,
-// via Google, into the provider's OAuth state), and the other three would just
-// loop. `/oauth/consent` is a legitimate destination and is not in this set.
-const AUTH_PAGES = new Set(["/login", "/register", "/forgot-password", "/reset-password"]);
+// An auth page is never a destination: it would just loop. `/oauth/consent` is a legitimate destination and is not in this set.
+const AUTH_PAGES = new Set(["/login", "/register"]);
 
 export function safeReturnTo(search) {
   if (typeof window === "undefined") return "/";

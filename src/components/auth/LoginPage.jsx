@@ -1,76 +1,117 @@
-import { checked, supabase } from "@/lib/supabase";
-import { Lock, LogIn, Mail } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AuthLayout } from "@/components/auth/AuthLayout";
-import { AuthError, AuthLink, GoogleButton, OrDivider, SubmitButton } from "@/components/auth/parts";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { PasswordInput } from "@/components/auth/PasswordInput";
-
+import { AuthError, GoogleButton, OrDivider, SubmitButton } from "@/components/auth/parts";
+import { BigInput } from "@/components/ui/big-input";
+import { emailError } from "@/lib/email-code";
+import { sendEmailCode, verifyEmailCode } from "@/lib/supabase";
 import { safeReturnTo } from "@/lib/authReturnTo";
 
-// The /login page. ?returnTo= (or the platform's ?from_url=) is where the visitor
-// goes after signing in — the login gate and the MCP consent page send people here with it.
+const WAIT = 60; // Supabase sends one code per address each minute.
+const DIGITS = 6;
+const LINK = "min-h-11 font-bold text-jade underline-offset-[3px] hover:underline disabled:font-medium disabled:text-hint disabled:no-underline";
+
+// /login and /register: one emailed code logs in, and a new email gets an account.
+// ?returnTo= (or the platform's ?from_url=) is where the visitor goes afterwards.
 export function LoginPage() {
   const returnTo = safeReturnTo();
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [sent, setSent] = useState(false);
+  const [wait, setWait] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const codeInput = useRef(null);
 
-  async function submit(e) {
-    e.preventDefault();
+  useEffect(() => {
+    if (!wait) return;
+    const timer = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
+
+  async function send(event) {
+    event?.preventDefault();
     setError("");
     setBusy(true);
     try {
-      const auth = supabase().auth;
-      await checked(auth.signInWithPassword({email, password}));
-      const level = await checked(auth.mfa.getAuthenticatorAssuranceLevel());
-      window.location.href = level.nextLevel === "aal2" && level.currentLevel !== "aal2" ? "/mfa?returnTo=" + encodeURIComponent(returnTo) : returnTo;
+      await sendEmailCode(email.trim(), returnTo);
+      setSent(true);
+      setCode("");
+      setWait(WAIT);
     } catch (err) {
-      setError(err.message || "Invalid email or password");
+      setError(emailError(err));
+    } finally {
       setBusy(false);
     }
   }
 
-  return (
-    <AuthLayout icon={LogIn} title="Welcome back" subtitle="Log in to your account">
-      <GoogleButton returnTo={returnTo} onError={setError} />
-      <OrDivider />
-      <AuthError>{error}</AuthError>
-      <form onSubmit={submit} className="space-y-4">
-        <div className="space-y-2">
-          <Label htmlFor="login-email">Email</Label>
-          <div className="relative">
-            <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-            <Input id="login-email" type="email" autoComplete="email" autoFocus placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} className="h-12 pl-10" required />
-          </div>
+  // The last digit checks the code; the button is there to try the same one again.
+  async function verify(digits) {
+    if (busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      const needsAuthenticator = await verifyEmailCode(email.trim(), digits);
+      setDone(true);
+      window.location.replace(needsAuthenticator ? "/mfa?returnTo=" + encodeURIComponent(returnTo) : returnTo);
+    } catch (err) {
+      setError(emailError(err));
+      setBusy(false);
+      codeInput.current?.select(); // Typing or pasting now replaces the wrong code.
+    }
+  }
+
+  function type(event) {
+    const digits = event.target.value.replace(/\D/g, "").slice(0, DIGITS);
+    setCode(digits);
+    setError("");
+    if (digits.length === DIGITS && digits !== code) verify(digits);
+  }
+
+  if (done) return <AuthLayout title="You're in" subtitle="One moment." ride={1}/>;
+
+  if (sent) return (
+    <AuthLayout title="Enter your code" ride={error ? 0 : 0.08 + code.length * 0.13} subtitle={<>
+      We sent 6 digits to <strong className="text-ink [overflow-wrap:anywhere]">{email.trim()}</strong>.{" "}
+      <button type="button" className={LINK + " -my-[11px] underline"} disabled={busy} onClick={() => { setSent(false); setError(""); }}>Change</button>
+    </>}>
+      <form className="mt-7" onSubmit={(event) => { event.preventDefault(); verify(code); }}>
+        <label className="font-bold" htmlFor="login-code">Code from your email</label>
+        <div className={"au-code" + (error ? " is-wrong" : "")}>
+          <div aria-hidden="true">{Array.from({ length: DIGITS }, (_, i) =>
+            <span key={i} className={(i < code.length ? "is-full" : "") + (i === Math.min(code.length, DIGITS - 1) ? " is-next" : "")}>{code[i]}</span>)}</div>
+          <input id="login-code" ref={codeInput} inputMode="numeric" autoComplete="one-time-code" autoFocus required readOnly={busy}
+            pattern="[0-9]{6}" title="Enter the 6 digits from your email" aria-invalid={!!error} aria-describedby="login-note"
+            value={code} onChange={type}/>
         </div>
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="login-password">Password</Label>
-            <AuthLink to="/forgot-password" returnTo={returnTo} className="text-xs text-primary hover:underline">
-              Forgot password?
-            </AuthLink>
-          </div>
-          <PasswordInput
-            id="login-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••"
-            autoComplete="current-password"
-            leading={<Lock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />}
-          />
-        </div>
-        <SubmitButton busy={busy} busyLabel="Logging in...">
-          Log in
-        </SubmitButton>
+        <p id="login-note" role={error ? "alert" : undefined}
+          className={"mt-3 text-center text-[15px] font-semibold leading-[1.45] min-[1001px]:text-start " + (error ? "text-wrong" : "text-hint")}>{error || "It works for 10 minutes."}</p>
+        <SubmitButton busy={busy} busyLabel="Checking...">Log in</SubmitButton>
       </form>
-      <p className="mt-6 text-center text-sm text-muted-foreground">
-        Don't have an account?{" "}
-        <AuthLink to="/register" returnTo={returnTo}>
-          Create one
-        </AuthLink>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 text-[15px] leading-normal text-hint">
+        <span>Not there? Check spam.</span>
+        <button type="button" className={LINK} disabled={busy || wait > 0} onClick={() => send()}>{wait ? "Send again in " + wait + "s" : "Send again"}</button>
+      </div>
+    </AuthLayout>
+  );
+
+  return (
+    <AuthLayout title="Hop in" ride={0}>
+      <div className="mt-7">
+        <GoogleButton returnTo={returnTo} onError={setError} />
+        <OrDivider />
+        <AuthError>{error}</AuthError>
+        <form onSubmit={send}>
+          <label className="font-bold" htmlFor="login-email">Email</label>
+          <BigInput id="login-email" className="mt-2" type="email" autoComplete="email" autoFocus required placeholder="you@example.com"
+            value={email} onChange={(e) => setEmail(e.target.value)}/>
+          <SubmitButton busy={busy || wait > 0} busyLabel={busy ? "Sending..." : "Try again in " + wait + "s"}>Send code</SubmitButton>
+        </form>
+      </div>
+      <p className="mt-auto pt-[22px] text-center text-sm leading-normal text-hint min-[601px]:mt-[22px] min-[601px]:pt-0 min-[1001px]:text-start">
+        By continuing you agree to the{" "}
+        <a href="/terms" target="_blank" rel="noopener" className="font-semibold text-jade underline">terms of use</a>{" "}
+        and <a href="/privacy" target="_blank" rel="noopener" className="font-semibold text-jade underline">privacy policy</a>.
       </p>
     </AuthLayout>
   );

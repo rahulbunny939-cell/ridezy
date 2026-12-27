@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "Ridezy",
+  "short_name": "Ridezy",
+  "description": "Share car and bike rides with people on your route.",
+  "lang": "en-IN",
+  "start_url": "/find",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Offer a ride", "url": "/offer" },
+    { "name": "My trips", "url": "/trips" }
+  ]
+}

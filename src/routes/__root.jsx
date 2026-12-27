@@ -2,13 +2,19 @@ import { useEffect } from "react";
 import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
 import { DefaultCatchBoundary } from "@/components/DefaultCatchBoundary";
 import { NotFound } from "@/components/NotFound";
+import { AskHost } from "@/components/ui/ask";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/lib/AuthContext";
+import "@/lib/install";
 
 
-import { LOGO_URL } from "@/lib/brand";
 import "@/index.css";
 import "@/emerald.css";
+
+const SITE = "https://ridezy.live";
+const DEFAULT_TITLE = "Ridezy — Car & Bike Pooling";
+const DEFAULT_DESC = "Ridezy — verified car and bike pooling for daily commuters and intercity travellers across India, with 100% contact privacy.";
+const OG_IMAGE = `${SITE}/og-image.jpg`;
 
 export const Route = createRootRoute({
   // Per-page <title>/meta come from each route's head(); this is the shared base.
@@ -16,9 +22,22 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { title: "Ridezy — Car & Bike Pooling" },
-      { name: "description", content: "Ridezy — verified car and bike pooling for daily commuters and intercity travellers across India, with 100% contact privacy." },
-      { name: "theme-color", content: "#10B981" },
+      { title: DEFAULT_TITLE },
+      { name: "description", content: DEFAULT_DESC },
+      { property: "og:site_name", content: "Ridezy" },
+      { property: "og:type", content: "website" },
+      { property: "og:locale", content: "en_IN" },
+      { property: "og:title", content: DEFAULT_TITLE },
+      { property: "og:description", content: DEFAULT_DESC },
+      { property: "og:image", content: OG_IMAGE },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { property: "og:image:alt", content: "Ridezy car and bike pooling in India" },
+      { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:title", content: DEFAULT_TITLE },
+      { name: "twitter:description", content: DEFAULT_DESC },
+      { name: "twitter:image", content: OG_IMAGE },
+      { name: "theme-color", content: "#ffffff" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "default" },
@@ -33,7 +52,8 @@ export const Route = createRootRoute({
         href: "https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap",
       },
 
-      { rel: "apple-touch-icon", href: LOGO_URL },
+      { rel: "apple-touch-icon", href: "/icons/apple-180.png" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
     ],
   }),
   errorComponent: DefaultCatchBoundary,
@@ -55,6 +75,7 @@ function RootComponent() {
     <AuthProvider>
 
       <Outlet />
+      <AskHost />
       <Toaster />
     </AuthProvider>
   );

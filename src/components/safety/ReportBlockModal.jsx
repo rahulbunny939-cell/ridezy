@@ -2,76 +2,41 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { ShieldAlert } from "lucide-react";
+import { TextBox } from "@/components/ui/big-input";
+import { Button } from "@/components/ui/button";
+import { Popup } from "@/components/ui/popup";
+import { ToggleRow } from "@/components/ui/toggle-row";
+import { COMPANY } from "@/lib/company";
 import { submitReport } from "@/lib/server-fns";
 
-export default function ReportBlockModal({ reportedUserId, reportedName, onClose }) {
+export default function ReportBlockModal({ reportedUserId, reportedName, bookingId, onClose }) {
   const [reason, setReason] = useState("");
   const [blocked, setBlocked] = useState(false);
   const queryClient = useQueryClient();
   const submit = useServerFn(submitReport);
   const mutation = useMutation({
-    mutationFn: () => submit({ data: { reported_user_id: reportedUserId, reported_name: reportedName, reason, blocked } }),
-    onSuccess: () => {
-      toast.success(blocked ? "Reported and user blocked." : "Report submitted. Our team will review it.");
-      queryClient.invalidateQueries({ queryKey: ["my-trips"] });
+    mutationFn: () => submit({ data: { reported_user_id: reportedUserId, reported_name: reportedName, booking_id: bookingId, reason, blocked } }),
+    onSuccess: (res) => {
+      if (!res.ok) return toast.error(res.reason === "limit" ? `You've sent a lot of reports today. Email ${COMPANY.email}, or call 112 if you're in danger.` : "This person has left Ridezy.");
+      if (!res.sent && reason.trim()) toast.success(`${reportedName || "This person"} is blocked. You've sent a lot of reports today, so email ${COMPANY.email} about this one.`);
+      else toast.success(blocked ? `Report sent. ${reportedName || "This person"} is blocked.` : "Report sent. Our team will look into it.");
+      for (const key of ["my-trips", "blocked-people", "rides", "pillion-requests", "pillions-along"])
+        queryClient.invalidateQueries({ queryKey: [key] });
       onClose();
     },
-    onError: () => toast.error("Could not submit the report. Try again."),
+    onError: () => toast.error("Could not send the report. Try again."),
   });
 
+  const first = reportedName?.split(" ")[0] || "them";
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-emerald-600/60 px-4 py-6 backdrop-blur-sm sm:items-center"
-      onClick={onClose}
-    >
-      <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-2">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-rose-50 ring-1 ring-rose-100">
-            <ShieldAlert className="h-4 w-4 text-rose-600" />
-          </span>
-          <div>
-            <p className="font-heading text-[15px] font-semibold text-slate-900">Report / Block</p>
-            <p className="text-[11px] text-slate-500">{reportedName}</p>
-          </div>
-        </div>
-        <p className="mt-3 text-[11.5px] text-slate-500">
-          Tell us what went wrong with {reportedName}. Your report is private and reviewed by Ridezy.
-        </p>
-        <textarea
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          rows={3}
-          placeholder="Describe the issue…"
-          className="mt-3 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[12.5px] placeholder:text-slate-400 focus-visible:ring-emerald-600/30"
-        />
-        <label className="mt-3 flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2.5">
-          <input
-            type="checkbox"
-            checked={blocked}
-            onChange={(e) => setBlocked(e.target.checked)}
-            className="h-4 w-4 accent-rose-600"
-          />
-          <span className="text-[12px] font-medium text-slate-700">Block this user from booking my rides</span>
-        </label>
-        <div className="mt-4 flex gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex-1 rounded-full border border-slate-200 bg-white py-2.5 text-[12.5px] font-semibold text-slate-600 transition-colors hover:bg-slate-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => mutation.mutate()}
-            disabled={mutation.isPending}
-            className="flex-1 rounded-full bg-rose-600 py-2.5 text-[12.5px] font-semibold text-white transition-colors hover:bg-rose-700 disabled:opacity-60"
-          >
-            {mutation.isPending ? "Submitting…" : "Submit report"}
-          </button>
-        </div>
-      </div>
-    </div>
+    <Popup title={`Report ${reportedName || "this person"}`} note={`Only the Ridezy team sees this, not ${first}.`} onClose={onClose}>
+      <TextBox aria-label="What went wrong" placeholder="What went wrong?" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <ToggleRow title={`Block ${first} too`} checked={blocked} onChange={setBlocked} className="mt-4 border-b">
+        Neither of you can book with the other. A ride you already booked stays until you cancel it. You can unblock them in Profile.
+      </ToggleRow>
+      <Button type="button" variant="danger" size="xl" className="mt-5 w-full" disabled={mutation.isPending} onClick={() => mutation.mutate()}>
+        {mutation.isPending ? "Sending…" : blocked ? "Report and block" : "Send report"}
+      </Button>
+    </Popup>
   );
 }

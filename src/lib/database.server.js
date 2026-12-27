@@ -1,6 +1,9 @@
 import { SendEmail } from './ride-events.server';
 export function serverClient() { return createClient(url,process.env.SUPABASE_SECRET_KEY,options); }
 import { createClient } from '@supabase/supabase-js';
+import { getRequestHeader, getRequestIP } from '@tanstack/react-start/server';
+import { pushTo } from './push.server.js';
+import { withinLimit } from './rate-limit.server';
 import { checked, key, url } from './supabase';
 
 const tables = {
@@ -64,7 +67,7 @@ function repository(client, name, user, scoped) {
       return flatten(await checked(from().insert({ fields, created_by_id:user.id }).select().single()));
     },
     async update(id, fields) {
-      const patch = name === 'User' ? {role:fields.role} : {fields};
+      const patch = name === 'User' ? fields : {fields};
       return flatten(await checked(where(from().update(patch), {id}).select().single()));
     },
     async updateMany(filters, changes) {
@@ -77,7 +80,7 @@ function repository(client, name, user, scoped) {
 function database(client,user,scoped) {
   return {
     entities: Object.fromEntries(Object.keys(tables).map(name => [name,repository(client,name,user,scoped)])),
-    integrations: { Core: { SendEmail } },
+    integrations: { Core: { SendEmail }, push: (userId, alert) => pushTo(client, userId, alert) },
   };
 }
 
@@ -93,21 +96,40 @@ export async function authenticate(header) {
   if (!secret) throw new Error('Missing server-only SUPABASE_SECRET_KEY');
   const client = createClient(url,secret,options);
   const user = await checked(client.from('ridezy_users').select().eq('id',data.user.id).single());
+  if (user.suspended_at) return { suspended: true };
   const verifiedPhone = data.user.phone_confirmed_at ? data.user.phone : null;
   const createMatchedBooking = (request, fields) =>
     repository(client, 'Booking', { id: request.created_by_id }, true).create(fields);
-  const changeSegment = (ride, action, booking = null, pin = null, available = null) =>
-    checked(client.rpc('ridezy_segment_change', { p_ride: ride.id, p_actor: user.id, p_action: action,
+  // Marks an open request as taken. The status check and the change are one step, so only one host can win.
+  const claimRequest = async id => Boolean(await checked(client.from('pillion_requests')
+    .update({fields:{status:'matched',matched_host_id:user.id}}).eq('id',id).eq('fields->>status','open').select('id').maybeSingle()));
+  const changeSegment = (ride, action, booking = null, pin = null, available = null, actor = user.id) =>
+    checked(client.rpc('ridezy_segment_change', { p_ride: ride.id, p_actor: actor, p_action: action,
       p_booking: booking?.id ?? null, p_pin: pin, p_available: available }));
-  return { client, user, verifiedPhone, changeSegment, createMatchedBooking, db:database(client,user,false), scoped:database(client,user,true) };
+  // What staff did, for Manage, Activity. {name} in the action is filled in with the subject's name when it's shown.
+  const log = (action, detail = '', subject = null) =>
+    checked(client.from('ridezy_activity').insert({ actor_id: user.id, action, detail, subject_id: subject }));
+  return { client, user, secondStep: level.currentLevel === 'aal2', log, verifiedPhone, changeSegment, createMatchedBooking, claimRequest, db:database(client,user,false), scoped:database(client,user,true) };
 }
+
+// Vercel sets x-real-ip itself, so a visitor can't fake it there.
+export const visitorAllowed = (name, limit, seconds) =>
+  withinLimit(serverClient(), name, getRequestHeader('x-real-ip') || getRequestIP(), limit, seconds);
+
+export async function publicRates() {
+  const { currentRates } = await import('./prices.server');
+  return currentRates(database(serverClient(), null, false));
+}
+
+export const publicAppConfig = async () =>
+  (await database(serverClient(), null, false).entities.AppConfig.filter({ key: 'global' }, { limit: 1 }))[0];
 
 export async function searchPublicRides(search) {
   const { guestRides } = await import('./guest-rides.js');
   const client = createClient(url, process.env.SUPABASE_SECRET_KEY, options);
   const { Ride, Profile } = database(client, null, false).entities;
   const rides = await Ride.filter({
-    date: search.date, trip_type: search.mode, status: 'active', paused: { $ne: true },
+    date: search.date, trip_type: search.mode, vehicle_type: search.vehicle, status: 'active', paused: { $ne: true },
     women_only: { $ne: true }, office_only: { $ne: true },
   }, { sort: 'departure_time', limit: 500 });
   if (!rides.length) return [];

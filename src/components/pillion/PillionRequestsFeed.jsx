@@ -38,7 +38,7 @@ export default function PillionRequestsFeed() {
   });
   if (isLoading || !data.length) return null;
   return (
-    <section className="rounded-[24px] border border-emerald-100 bg-emerald-50/40 p-5">
+    <section className="rounded-[24px] border border-emerald-100 bg-white p-5">
       <div className="flex items-center gap-2">
         <Megaphone className="h-4 w-4 text-emerald-700" />
         <h3 className="font-heading text-[14px] font-semibold text-emerald-900">Pillions looking for rides on your route</h3>
@@ -46,7 +46,7 @@ export default function PillionRequestsFeed() {
       <p className="mt-1 text-[11.5px] text-emerald-900/70">
         Accept in one click — we'll create a ride with your vehicle details and confirm the pillion.
       </p>
-      <ul className="mt-4 grid gap-3 md:grid-cols-2">
+      <ul className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
         {data.map((r) => (
           <li key={r.id} className="rounded-2xl border border-slate-200 bg-white p-4">
             <p className="font-heading text-[13.5px] font-semibold text-slate-900">

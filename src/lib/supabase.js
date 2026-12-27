@@ -23,10 +23,18 @@ export async function signInWithProvider(provider, path) {
   }));
 }
 
-export function requestReset(email) {
-  return checked(supabase().auth.resetPasswordForEmail(email, {
-    redirectTo: window.location.origin + '/reset-password',
+export function sendEmailCode(email, path) {
+  return checked(supabase().auth.signInWithOtp({
+    email, options: { emailRedirectTo: window.location.origin + sanitizeReturnTo(path) },
   }));
+}
+
+// Signs in, then says whether this account still needs its authenticator code.
+export async function verifyEmailCode(email, token) {
+  const auth = supabase().auth;
+  await checked(auth.verifyOtp({ email, token, type: 'email' }));
+  const level = await checked(auth.mfa.getAuthenticatorAssuranceLevel());
+  return level.nextLevel === 'aal2' && level.currentLevel !== 'aal2';
 }
 
 export async function sessionUser() {
@@ -36,6 +44,6 @@ export async function sessionUser() {
   const { user } = await checked(auth.getUser());
   const level = await checked(auth.mfa.getAuthenticatorAssuranceLevel());
   if (level.nextLevel === 'aal2' && level.currentLevel !== 'aal2') return null;
-  const { role } = await checked(supabase().from('ridezy_users').select('role').eq('id', user.id).single());
-  return { id: user.id, email: user.email, full_name: user.user_metadata?.full_name, role };
+  const { role, suspended_at, suspended_reason } = await checked(supabase().from('ridezy_users').select('role,suspended_at,suspended_reason').eq('id', user.id).single());
+  return { id: user.id, email: user.email, full_name: user.user_metadata?.full_name, role, suspended: !!suspended_at, suspendedReason: suspended_reason };
 }

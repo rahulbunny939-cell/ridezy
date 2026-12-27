@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
 import { useRouterState } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageCircle, Phone, Send, X } from "lucide-react";
+import { MessageCircle, Phone, Send } from "lucide-react";
+import { BigInput } from "@/components/ui/big-input";
+import { Button } from "@/components/ui/button";
+import { Popup } from "@/components/ui/popup";
 import { useAuth } from "@/lib/AuthContext";
 import { readChat, sendChat } from "@/lib/server-fns";
 import { callOptions, directDial, initiateMaskedBridgeCall } from "@/lib/contact-fns";
 
 const presets = ["Reached pickup point", "Arriving in 2 mins", "Parked near main gate"];
-const button = "flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-800 px-3 font-semibold text-white hover:bg-emerald-900 disabled:opacity-60";
 const empty = [];
+// Only locations sent from My Trips become links.
+const pin = /(https:\/\/www\.google\.com\/maps\?q=-?[\d.]+,-?[\d.]+)/;
+const withPins = (text) => String(text).split(pin).map((part, i) => i % 2 ? <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="font-bold underline">Open map</a> : part);
 
 function CallSheet({ ids, openChat }) {
   const options = useServerFn(callOptions);
@@ -36,27 +40,27 @@ function CallSheet({ ids, openChat }) {
     } catch { if (active.current) setMode("failed"); }
   }
   const copy = {
-    loading: "Checking call availability...",
-    masked: "Ridezy will call you first and connect both phones privately. Maximum 3 minutes.",
-    direct: "Your co-rider has agreed to share their number. A direct call may show your caller ID to them.",
-    private: "Direct calling is unavailable. Phone numbers stay private. You can coordinate pickup in chat.",
-    expired: "The calling window has ended.",
+    loading: "Checking if you can call…",
+    masked: "Ridezy will call you first and connect both phones privately. Calls last up to 3 minutes.",
+    direct: "Your co-rider has agreed to share their number. They may see your number too.",
+    private: "You can't call here, so phone numbers stay private. Use chat to plan the pickup.",
+    expired: "It's too late to call about this ride.",
     unavailable: "This booking is no longer available for calls.",
-    busy: "Starting call...",
+    busy: "Starting the call…",
     started: "Call requested. Answer your phone to connect.",
     failed: "We couldn't connect the call. Try chat instead.",
     wait: "Please wait a minute before requesting another call."
   };
-  return <div className="mx-auto max-w-lg space-y-3">
-    <Dialog.Description className="text-sm text-slate-600">{copy[mode]}</Dialog.Description>
-    {["direct","masked"].includes(mode) && <button type="button" className={button + " w-full"} onClick={call}>
-      <Phone size={18}/>{mode === "masked" ? "Start masked call" : "Call directly"}
-    </button>}
-    <button type="button" onClick={openChat} className={button + " w-full"}><MessageCircle size={18}/>Chat</button>
-  </div>;
+  return <>
+    <p aria-live="polite" className="text-hint">{copy[mode]}</p>
+    <div className="mt-5 space-y-2">
+      {["direct","masked"].includes(mode) && <Button type="button" variant="brand" size="xl" className="w-full" onClick={call}><Phone aria-hidden="true"/>Call now</Button>}
+      <Button type="button" variant="quiet" size="xl" className="w-full text-base" onClick={openChat}><MessageCircle aria-hidden="true"/>Chat instead</Button>
+    </div>
+  </>;
 }
 
-export default function TripChat({ bookingId, rideId, otherName }) {
+export default function TripChat({ bookingId, rideId, otherName, onSos }) {
   const { user } = useAuth();
   const onTrips = useRouterState({ select: s => s.location.pathname === "/trips" });
   const [panel, setPanel] = useState(null);
@@ -107,47 +111,32 @@ export default function TripChat({ bookingId, rideId, otherName }) {
     }
   });
   const name = otherName || "Co-rider";
-  return <div className="mb-4 border-b pb-4">
-    <p className="mb-2 truncate text-sm font-semibold">{name}</p>
-    <div className="grid grid-cols-2 gap-2">
-      <button type="button" className={button} onClick={() => setPanel("chat")}>
-        <MessageCircle size={19}/>Chat
-        {unread > 0 && <span aria-label={unread + " unread"} className="rounded-full bg-red-600 px-2 text-xs leading-5 text-white">{unread}</span>}
-      </button>
-      <button type="button" className={button} onClick={() => setPanel("call")}><Phone size={18}/>Call</button>
+  return <div className="mt-4">
+    <div className="grid grid-cols-[1fr_1fr_auto] gap-2">
+      <Button type="button" variant="quiet" size="xl" className="min-h-[50px] px-2 text-base" onClick={() => setPanel("chat")}>
+        <MessageCircle aria-hidden="true"/>Chat
+        {unread > 0 && <span aria-label={unread + " unread"} className="rounded-full bg-sun px-2 text-sm text-[#102e29]">{unread}</span>}
+      </Button>
+      <Button type="button" variant="quiet" size="xl" className="min-h-[50px] px-2 text-base" onClick={() => setPanel("call")}><Phone aria-hidden="true"/>Call</Button>
+      <Button type="button" size="xl" aria-label="Emergency SOS" className="min-h-[50px] bg-[#c62240] px-4 text-base text-white hover:bg-[#a51a34]" onClick={onSos}>SOS</Button>
     </div>
-    <Dialog.Root open={!!panel && onTrips} onOpenChange={open => { if (!open) setPanel(null); }}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50"/>
-        <Dialog.Content className={chat
-          ? "fixed inset-0 z-50 flex flex-col bg-white h-[100dvh] overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-slate-900"
-          : "fixed inset-x-0 bottom-0 z-50 bg-white rounded-t-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-slate-900"}>
-          <div className={"mx-auto flex w-full items-center justify-between gap-3 " + (chat ? "max-w-2xl px-4 py-2" : "max-w-lg mb-2")}>
-            <Dialog.Title className="truncate text-lg font-semibold">{chat ? "Chat with " : "Call "}{name}</Dialog.Title>
-            <Dialog.Close aria-label="Close" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-slate-100"><X size={20}/></Dialog.Close>
-          </div>
-          {chat ? <>
-            <Dialog.Description className="sr-only">Private pickup messages</Dialog.Description>
-            <div role="log" className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-50">
-              <div className="mx-auto max-w-2xl space-y-3 p-4">
-                {!messages.length && <p className="text-center text-sm text-slate-600">{history.isError ? "Chat unavailable" : history.isLoading ? "Loading..." : "Coordinate your pickup here."}</p>}
-                {messages.map(m => <p key={m.id} className={"w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-3 [overflow-wrap:anywhere] " + (m.sender_id === user?.id ? "ml-auto bg-emerald-800 text-white" : "bg-white shadow-sm")}>{m.text}</p>)}
-                <div ref={end}/>
-              </div>
-            </div>
-            <div className="mx-auto w-full max-w-2xl p-3">
-              {post.isError && <p role="alert">Message not sent. Please try again.</p>}
-              <div className="mb-2 flex gap-2 overflow-x-auto">
-                {presets.map(p => <button type="button" key={p} disabled={post.isPending} onClick={() => post.mutate(p)} className="min-h-11 shrink-0 rounded-full bg-emerald-50 px-3 text-sm font-medium text-emerald-900">{p}</button>)}
-              </div>
-              <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (text.trim() && !post.isPending) post.mutate(text.trim()); }}>
-                <input aria-label="Message" placeholder="Message" maxLength={1000} value={text} onChange={e => setText(e.target.value)} className="min-w-0 flex-1 rounded-xl border px-3 text-[16px]"/>
-                <button type="submit" aria-label="Send" disabled={!text.trim() || post.isPending} className={button}><Send size={20}/></button>
-              </form>
-            </div>
-          </> : <CallSheet ids={{ rideId, bookingId }} openChat={() => setPanel("chat")}/>}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    {onTrips && panel === "call" && <Popup title={`Call ${name}`} onClose={() => setPanel(null)}><CallSheet ids={{ rideId, bookingId }} openChat={() => setPanel("chat")}/></Popup>}
+    {onTrips && chat && <Popup title={name} onClose={() => setPanel(null)} className="h-[92dvh] md:h-[min(680px,86vh)]" bodyClass="bg-hover pt-4"
+      footer={<>
+        {post.isError && <p role="alert" className="mb-2 text-[15px] text-wrong">Message not sent. Please try again.</p>}
+        <div className="-mx-5 mb-3 flex gap-2 overflow-x-auto px-5 [scrollbar-width:none] md:-mx-6 md:px-6">
+          {presets.map(p => <button type="button" key={p} disabled={post.isPending} onClick={() => post.mutate(p)} className="min-h-11 shrink-0 rounded-[13px] border border-rule bg-paper px-3.5 text-[15px] font-bold hover:bg-hover disabled:opacity-50">{p}</button>)}
+        </div>
+        <form className="flex gap-2" onSubmit={e => { e.preventDefault(); if (text.trim() && !post.isPending) post.mutate(text.trim()); }}>
+          <BigInput aria-label="Message" placeholder="Message" maxLength={1000} value={text} onChange={e => setText(e.target.value)} className="min-w-0 flex-1"/>
+          <Button type="submit" variant="brand" size="xl" aria-label="Send" className="w-[58px] px-0" disabled={!text.trim() || post.isPending}><Send aria-hidden="true"/></Button>
+        </form>
+      </>}>
+      <div role="log" className="space-y-2.5">
+        {!messages.length && <p className="text-center text-hint">{history.isError ? "Chat didn't load. Trying again." : history.isLoading ? "Loading…" : "Agree where to meet."}</p>}
+        {messages.map(m => <p key={m.id} className={"w-fit max-w-[85%] whitespace-pre-wrap rounded-[18px] px-4 py-2.5 [overflow-wrap:anywhere] " + (m.sender_id === user?.id ? "ml-auto rounded-br-md bg-leaf text-white" : "rounded-bl-md bg-paper")}>{withPins(m.text)}</p>)}
+        <div ref={end}/>
+      </div>
+    </Popup>}
   </div>;
 }
