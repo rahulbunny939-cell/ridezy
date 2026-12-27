@@ -1,4 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { RegisterPage } from "@/components/auth/RegisterPage";
+import { LoginPage } from "@/components/auth/LoginPage";
 
-export const Route = createFileRoute("/register")({ ssr: false, component: RegisterPage });
+export const Route = createFileRoute("/register")({
+  ssr: false,
+  head: () => ({ meta: [{ title: "Sign up — Ridezy" }, { name: "robots", content: "noindex, nofollow" }] }),
+  component: LoginPage,
+});

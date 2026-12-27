@@ -1,9 +1,11 @@
 import { redirect } from "@tanstack/react-router";
 import { DefaultCatchBoundary } from "@/components/DefaultCatchBoundary";
+import { Suspended } from "@/components/auth/Suspended";
 import { UserNotRegistered } from "@/components/auth/UserNotRegistered";
 import { authQuery } from "@/lib/AuthContext";
 
 class NotRegisteredError extends Error {}
+class SuspendedError extends Error {}
 
 /**
  * The login gate for a pathless layout route (src/routes/_authed.jsx), which gates
@@ -22,6 +24,7 @@ export async function requireSignedIn({ context, location }) {
   // A /me outage (429, 503) is not a sign-out: it rejects here and reaches the error
   // boundary, whose "Try again" asks the server again (a failed query caches nothing).
   const { user, error } = await context.queryClient.ensureQueryData(authQuery);
+  if (user?.suspended) throw new SuspendedError(user.suspendedReason || "");
   if (user) return { user };
   if (location.pathname === "/find") throw redirect({ to: "/", hash: "search", replace: true });
   // Thrown rather than returned so the children's loaders never run without a user.
@@ -32,5 +35,6 @@ export async function requireSignedIn({ context, location }) {
 }
 
 export function AuthGateError({ error }) {
+  if (error instanceof SuspendedError) return <Suspended reason={error.message} />;
   return error instanceof NotRegisteredError ? <UserNotRegistered /> : <DefaultCatchBoundary error={error} />;
 }

@@ -1,69 +1,25 @@
-import { Phone, MapPin, ShieldAlert, X } from "lucide-react";
+import { toast } from "sonner";
+import { useProfile } from "@/components/profile/use-profile";
+import { shareText } from "@/lib/share";
+import { Phone, MapPin } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Popup } from "@/components/ui/popup";
 
-export default function EmergencySosModal({ onClose, contactName, emergencyContact }) {
-  const shareLocation = async () => {
-    const text = `Ridezy SOS: I'm on a ride with ${contactName || "my Ridezy co-rider"}. Track me on Ridezy.`;
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {}
-  };
+export default function EmergencySosModal({ onClose, contactName }) {
+  const emergencyContact = useProfile().data?.profile?.emergency_contact_number;
+  const shareLocation = () => navigator.geolocation?.getCurrentPosition(({ coords }) => shareText(
+    `Ridezy SOS: I'm on a ride with ${contactName || "my Ridezy co-rider"}. I'm here: https://www.google.com/maps?q=${coords.latitude},${coords.longitude}`,
+    "Copied. Paste it to someone you trust.",
+  ), () => toast.error("Allow location access to share where you are."), { enableHighAccuracy: true, timeout: 10000 });
+  const row = "w-full justify-start gap-3 text-left text-base";
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-emerald-600/70 px-4 py-6 backdrop-blur-sm sm:items-center"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl ring-1 ring-rose-200"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-rose-600 text-white">
-              <ShieldAlert className="h-5 w-5" />
-            </span>
-            <p className="font-heading text-[16px] font-semibold text-rose-700">Emergency SOS</p>
-          </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        <p className="mt-3 text-[12px] leading-relaxed text-slate-600">
-          Stay calm. Use these quick actions during your ride. Your Ridezy trip details are shared with the emergency contact below.
-        </p>
-        <div className="mt-4 space-y-2.5">
-          <a
-            href="tel:112"
-            className="flex items-center gap-3 rounded-2xl bg-rose-600 px-4 py-3 text-white transition-colors hover:bg-rose-700"
-          >
-            <Phone className="h-5 w-5" />
-            <span className="text-[13px] font-semibold">Call 112 (Emergency)</span>
-          </a>
-          <a
-            href="tel:100"
-            className="flex items-center gap-3 rounded-2xl border border-rose-200 bg-white px-4 py-3 text-rose-700 transition-colors hover:bg-rose-50"
-          >
-            <Phone className="h-5 w-5" />
-            <span className="text-[13px] font-semibold">Call 100 (Police)</span>
-          </a>
-          <button
-            type="button"
-            onClick={shareLocation}
-            className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-slate-700 transition-colors hover:bg-slate-50"
-          >
-            <MapPin className="h-5 w-5 text-emerald-700" />
-            <span className="text-[13px] font-semibold">Share my live trip link</span>
-          </button>
-          {emergencyContact && (
-            <a
-              href={`tel:${emergencyContact}`}
-              className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-slate-700 transition-colors hover:bg-slate-50"
-            >
-              <Phone className="h-5 w-5 text-emerald-700" />
-              <span className="text-[13px] font-semibold">Call emergency contact ({emergencyContact})</span>
-            </a>
-          )}
-        </div>
+    <Popup title="Emergency SOS" note="Nothing is sent until you choose one." onClose={onClose}>
+      <div className="space-y-2">
+        <Button asChild variant="danger" size="xl" className="w-full justify-start gap-3"><a href="tel:112"><Phone aria-hidden="true" />Call 112, emergency</a></Button>
+        <Button asChild variant="quiet" size="xl" className={row}><a href="tel:100"><Phone aria-hidden="true" />Call 100, police</a></Button>
+        <Button type="button" variant="quiet" size="xl" className={row} onClick={shareLocation}><MapPin aria-hidden="true" />Send where I am now</Button>
+        {emergencyContact && <Button asChild variant="quiet" size="xl" className={row}><a href={`tel:${emergencyContact}`}><Phone aria-hidden="true" />Call my contact, {emergencyContact}</a></Button>}
       </div>
-    </div>
+    </Popup>
   );
 }

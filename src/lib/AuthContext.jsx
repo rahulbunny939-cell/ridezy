@@ -2,6 +2,7 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useMemo, useEffect } from "react";
 import { sessionUser, supabase, checked, configured } from "./supabase";
 import { currentPath } from "./authReturnTo";
+import { disconnectDevice } from "./ride-alerts";
 
 
 export const authQuery = queryOptions({
@@ -40,7 +41,8 @@ export function AuthProvider({ children }) {
       isLoadingAuth: isPending,
       authError: data?.error ?? (error ? { type: "unknown", message: error.message ?? "Failed to load session" } : null),
       refresh: () => queryClient.fetchQuery({ ...authQuery, staleTime: 0 }),
-      logout: () => checked(supabase().auth.signOut({scope:"local"})),
+      // The next person on this device must not get this person's alerts.
+      logout: async () => { await disconnectDevice(); return checked(supabase().auth.signOut({scope:"local"})); },
       navigateToLogin: () => window.location.assign("/login?returnTo=" + encodeURIComponent(currentPath())),
     }),
     [data, error, isPending, queryClient],

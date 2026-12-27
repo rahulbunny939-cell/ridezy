@@ -1,0 +1,105 @@
+/* Offer a ride. The form is a route: each question is a stop. Yellow marks what you can pick. */
+.of-head{padding:12px 0 42px}
+.of-head h1{font:700 clamp(38px,4.6vw,58px)/1.06 Sora,sans-serif;letter-spacing:-.055em}
+.of-head p{margin-top:12px;font-size:18px;color:var(--hint)}
+.of-form{display:grid;grid-template-columns:minmax(0,1fr) clamp(280px,34vw,392px);gap:clamp(28px,5.5vw,72px);align-items:start;font-size:16px;line-height:1.5;scroll-margin-top:84px}
+.of-form :focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.of-form h2:focus{outline:none}
+.of-form h2{font:700 clamp(23px,2.4vw,30px)/1.18 Sora,sans-serif;letter-spacing:-.045em}
+.of-form h3{margin:28px 0 12px;font:700 19px/1.3 Sora,sans-serif;letter-spacing:-.035em}
+.of-hint{margin-top:14px;font-size:15px;color:var(--hint)}
+
+.of-step{position:relative;padding:0 0 58px clamp(38px,5vw,62px)}
+.of-step::after{content:"";position:absolute;left:0;top:7px;width:28px;height:28px;border-radius:50%;border:5px solid var(--leaf);background:var(--paper);box-shadow:0 0 0 4px var(--ground,var(--paper))}
+.of-step:not([data-step="4"])::before{content:"";position:absolute;left:12px;top:20px;bottom:-20px;border-left:4px dotted var(--leaf)}
+.night .of-form{--ground:#141515}
+
+
+.of-box{border:1px solid var(--rule);border-radius:18px;background:var(--paper)}
+.of-field>span{display:block;flex:1;min-width:0;font-size:14px;font-weight:700}
+.of-bad{border-color:#e11d48!important;box-shadow:0 0 0 1px #e11d48}
+
+.of-ways{margin-top:18px;border-bottom:1px solid var(--rule)}
+.of-ways button{display:flex;width:100%;align-items:center;gap:14px;min-height:64px;border-top:1px solid var(--rule);padding:8px 4px;text-align:left}
+.of-ways i{flex:none;width:24px;height:24px;border-radius:50%;border:2px solid #7d918c}
+.of-ways [aria-pressed=true] i{border:7px solid var(--leaf)}
+.of-ways span{flex:1;min-width:0;font-size:14px;color:var(--hint)}.of-ways strong{display:block;font-size:16px;line-height:1.35;color:var(--ink);overflow-wrap:break-word}
+.of-ways b{min-width:62px;text-align:right;white-space:nowrap}
+
+.of-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;margin-bottom:18px}
+.of-days button{min-height:48px;border-radius:13px;border:2px solid var(--rule);background:var(--paper);font-weight:700;font-size:15px}
+.of-days [aria-pressed=true]{border-color:var(--leaf);background:var(--leaf);color:white}
+.of-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.of-field>span{margin-bottom:6px}
+.of-form .of-field :is(.rz-date-field,input,[role=combobox]){height:52px;width:100%;border:1px solid var(--rule);border-radius:13px;background:var(--paper);padding:0 14px;font-size:16px;font-weight:500;color:var(--ink);box-shadow:none}
+.of-form .of-field input[aria-invalid=true]{border-color:#e11d48}
+
+.of-car{position:relative;height:190px;max-width:420px}
+.of-car>svg{position:absolute;inset:0;width:100%;height:100%}
+.of-car .of-wheel{fill:var(--ink)}.of-car .of-floor{fill:var(--paper)}
+.of-car>button,.of-you{position:absolute;display:grid;place-items:center;width:56px;border-radius:13px}
+.of-car>button{border:2px solid #7d918c;background:var(--paper)}
+.of-car>[aria-pressed=true]{background:var(--sun);border-color:var(--sun);color:#102e29}
+.of-you{left:60%;top:101px;height:58px;background:#102e29;color:white;font-size:14px;font-weight:700}
+.night .of-you{background:var(--ink);color:var(--paper)}
+.of-car>.front{left:60%;top:31px;height:58px}
+.of-car>.back{left:18%;height:46px}.of-car>.mid{left:35%;height:46px}
+.of-car>:is(.back,.mid).a{top:21px}.of-car>:is(.back,.mid).b{top:72px}.of-car>:is(.back,.mid).c{top:123px}
+.of-car>.third{left:10%;height:50px}.of-car>.third.a{top:39px}.of-car>.third.c{top:101px}
+.of-row3{max-width:420px}
+.of-bike{display:block;width:260px;max-width:100%}
+
+.of-rate{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
+.of-rate button{display:grid;place-items:center;width:52px;height:52px;border:1px solid var(--rule);border-radius:14px;background:var(--paper)}
+.of-rate button:disabled{opacity:.35}
+.of-rate strong{min-width:112px;text-align:center;font:700 38px/1 Sora,sans-serif;letter-spacing:-.055em}
+.of-rate span{font-size:15px;color:var(--hint)}
+
+
+.of-side{position:sticky;top:100px;overflow:hidden;box-shadow:0 22px 50px #102e291f}
+.of-side .rounded-2xl{border:0;border-radius:0}
+.of-nomap{display:grid;place-items:center;height:200px;padding:24px;text-align:center;font-size:15px;color:var(--hint);background:var(--hover)}
+.of-sum{padding:24px 26px 26px}
+.of-sum>p{color:var(--hint)}
+.of-sum>p strong{display:block;color:var(--ink);font:700 24px/1.2 Sora,sans-serif;letter-spacing:-.04em;margin-bottom:4px}
+.of-sum>.of-total{margin-top:20px;padding-top:20px;border-top:1px solid var(--rule);font-weight:600;color:var(--ink)}
+.of-sum>.of-total strong{font-size:clamp(48px,6vw,72px);line-height:1;letter-spacing:-.065em;margin-bottom:8px}
+.of-sum .of-go{width:100%;margin-top:24px}
+.of-sum small{display:block;margin-top:14px;font-size:14px;color:var(--hint)}
+.of-error{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px;border:1px solid #fecdd3;border-radius:13px;background:#fff1f2;color:#be123c;padding:12px 14px;font-size:15px;font-weight:600}
+.of-error button{text-decoration:underline;min-height:32px}
+.of-pips,.of-bar,.of-review{display:none}
+.of-requests{margin-top:20px}
+
+@media(max-width:1023px){
+  .of-form .of-field .rz-date-field{padding:0 10px;gap:7px;font-size:15px}
+  .of-field .rz-date-field svg:last-child{display:none}
+}
+@media(max-width:767px){
+  /* One question per screen, with the total and Continue always in reach. */
+  .of-head{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0}
+  .of-form{display:block;padding-bottom:84px}
+  .of-side{display:none}
+  .of-pips{display:flex;align-items:center;margin-bottom:20px}
+  .of-pips i{flex:none;width:20px;height:20px;border-radius:50%;border:5px solid #b9c9c4}
+  .of-pips b{flex:1;border-top:4px dotted #b9c9c4}
+  .of-pips .done{border-color:var(--leaf)}.of-pips i.done{background:var(--leaf)}.of-pips i.now{border-color:var(--leaf);background:var(--sun)}
+  .of-step{display:none;padding:0}.of-step::before,.of-step::after{display:none}
+  .of-form[data-current="1"] [data-step="1"],.of-form[data-current="2"] [data-step="2"],
+  .of-form[data-current="3"] [data-step="3"],.of-form[data-current="4"] [data-step="4"]{display:block}
+  .of-days{gap:5px}.of-days button{font-size:13px;border-radius:12px}
+  .of-pair{gap:14px 12px}
+  .of-map{margin-top:16px}
+  .of-review{display:block;margin-top:18px;border-top:1px solid var(--rule);padding-top:16px;font-size:15px;color:var(--hint);overflow-wrap:anywhere}
+  .of-review strong{display:block;color:var(--ink)}
+  .of-bar{display:block;position:fixed;z-index:39;inset:auto 0 calc(63px + env(safe-area-inset-bottom));background:var(--paper);border-top:1px solid var(--rule);padding:10px 16px}
+  .of-bar>div:last-child{display:flex;align-items:center;gap:12px;max-width:520px;margin:auto}
+  .of-bar .of-go{flex:1;padding:0 10px}
+  .of-back{display:grid;place-items:center;flex:none;width:52px;height:54px;border:1px solid var(--rule);border-radius:14px}
+  .of-bar p{font-size:13px;line-height:1.25;color:var(--hint)}
+  .of-bar p strong{display:block;color:var(--ink);font:700 24px/1.1 Sora,sans-serif;letter-spacing:-.05em}
+  .of-bar .of-error{margin:0 auto 10px;max-width:520px;font-size:14px}
+  .of-form:not([data-current="1"])+.of-requests{display:none}
+  /* The raised Offer button would sit on top of the bar. */
+  .rz-app:has(main>div:not(.hidden) .of-bar) .rz-dock .rz-plus{width:32px;height:32px;margin-top:-6px;padding:6px;border:0;border-radius:10px}
+}

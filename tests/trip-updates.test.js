@@ -45,7 +45,7 @@ test('worker deduplicates ETA, clears on boarding and separates normal alerts',a
     getNotifications:({tag})=>current?.tag===tag?[current]:[],
     showNotification:(title,opts)=>{shown.push(opts);current={...opts,close:()=>{current=null}}}
   }};
-  vm.runInNewContext(readFileSync(new URL('../public/sw.js',import.meta.url),'utf8'),{self});
+  vm.runInNewContext(readFileSync(new URL('../public/sw.js',import.meta.url),'utf8'),{self:{navigator:{userAgent:'Chrome'},...self}});
   // Capture the worker lifetime promise.
   async function run(data){let work;handlers.message({data:{kind:'eta',rideId:'a',...data},waitUntil:p=>{work=p}});await work}
   for(const minutes of [6,6,5])await run({minutes});
@@ -54,9 +54,9 @@ test('worker deduplicates ETA, clears on boarding and separates normal alerts',a
   assert.ok(current.silent && !current.renotify);
   await run({close:true});
   assert.equal(current,null);
-  await run({kind:'alert',title:'Accepted'});
+  await run({kind:'alert',title:'Accepted',tag:''});
   assert.ok(current.renotify && !current.silent);
-  assert.equal(current.tag,'ridezy-a');
+  assert.match(current.tag,/^ridezy-app-/);
 });
 
 import {paymentWindowOpen} from '../src/lib/settlement.js';

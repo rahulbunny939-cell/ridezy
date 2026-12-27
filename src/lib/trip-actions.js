@@ -2,7 +2,8 @@ import {paymentWindowOpen} from './settlement.js';
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireUser } from './auth-middleware';
-import { notify } from './ride-events.server';
+import { notify, notifyStaff } from './ride-events.server';
+import { countCompletedRide } from './reputation.server';
 
 export const pickupAction = createServerFn({method:'POST'}).middleware([requireUser])
 .validator(z.object({ id:z.string().uuid(), action:z.enum(['heading','board','absent','complete','received','dispute','cash','upi','ping']),
@@ -45,27 +46,24 @@ export const pickupAction = createServerFn({method:'POST'}).middleware([requireU
     await write({...clear,ride_status:'in_progress'});
     await send('Ride started','Your host confirmed boarding. Safe travels!');
   } else if (action==='absent' && state==='scheduled' && b.heading) {
-    if (ride.route_stops) {
-      if (await context.changeSegment(ride,'cancel',b)!=='ok') throw Error('Cannot cancel');
-    } else {
-      await write({...clear,status:'declined',cancelled_by:'driver',no_show:true});
-      const seats = Math.min(ride.seats_total,ride.seats_available+1);
-      await db.entities.Ride.update(ride.id,{seats_available:seats,available_seats:seats,status:'active'});
-    }
+    if (await context.changeSegment(ride,'cancel',b)!=='ok') throw Error('Cannot cancel');
     await db.entities.Booking.update(b.id,{...clear,no_show:true});
     await db.entities.Profile.updateMany({user_id:peer},{$inc:{no_show_count:1}});
     await send('Pillion no-show','The host marked this pickup as missed. The seat was released.');
   } else if (action==='complete' && state==='in_progress') {
     await write({...clear,ride_status:'completed',completed_at:new Date().toISOString()});
+    // The ride is already complete, so a failed count must not look like a failed ride.
+    await countCompletedRide(db,b.driver_id,b.created_by_id).catch(()=>console.warn('Could not count a completed ride'));
     await send('Ride completed','Review payment in My Trips within 24 hours.','completed');
   } else if (paymentWindowOpen(b) && ['received','dispute','cash','upi'].includes(action)) {
     if (rider && b.payment_status==='reported_paid') throw Error('Already reported');
     const status = rider ? 'reported_paid' : action==='received' ? 'paid' : 'disputed';
-    await write({payment_status:status,...(rider ? { payment_method:action } : {}),
+    await write({payment_status:status,...(rider ? { payment_method:action,said_paid_at:new Date().toISOString() } : {}),
+      ...(status==='disputed' ? {disputed_at:new Date().toISOString()} : {}),
       ...(status==='paid' ? {settled_at:new Date().toISOString()} : {})});
     await send(rider?'Payment marked sent':status==='paid'?'Payment received':'Non-payment reported',
-      rider?'Confirm receipt in My Trips.':status==='paid'?'Your ride is settled.':'Auto-settlement is paused. Contact support to resolve this payment.');
-    if (status==='disputed') await db.entities.SupportTicket.create({user_id:user.id,subject:'Non-payment',message:'Payment dispute for booking '+b.id,booking_id:b.id,status:'open'});
+      rider?'Confirm receipt in My Trips.':status==='paid'?'Your ride is settled.':'This payment won\'t settle by itself. Ridezy will check it and tell you both.');
+    if (status==='disputed') await notifyStaff(db,['admin'],'Payment problem',(b.driver_name || 'A host')+' says a payment didn\'t arrive.');
   } else throw Error('Invalid trip action');
   return true;
 });

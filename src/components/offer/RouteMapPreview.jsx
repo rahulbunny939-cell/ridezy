@@ -21,7 +21,7 @@ function FitController({ routes, selectedIndex }) {
  * Expects each route to carry `geometry` ([[lng, lat], ...]), `label`,
  * `distance_km`, `duration_min` and `road`.
  */
-function RouteMapPreview({ routes = [], selectedIndex = 0, onSelect, stops = [], selectedStops = [], onToggleStop, height = 240 }) {
+function RouteMapPreview({ routes = [], selectedIndex = 0, onSelect, stops = [], selectedStops = [], onToggleStop, height = 240, chips = true }) {
   if (!routes.length) return null;
   const sel = routes[selectedIndex] || routes[0];
   const toLatLng = (g) => (g || []).map(([lng, lat]) => [lat, lng]);
@@ -33,12 +33,12 @@ function RouteMapPreview({ routes = [], selectedIndex = 0, onSelect, stops = [],
         <StreetTiles/>
         {routes.map((r, i) => (
           <Polyline
-            key={i}
+            key={i + (i === selectedIndex ? "-selected" : "")}
             positions={toLatLng(r.geometry)}
             eventHandlers={i !== selectedIndex && onSelect ? { click: () => onSelect(i) } : undefined}
             pathOptions={
               i === selectedIndex
-                ? { color: "#0f766e", weight: 5, opacity: 0.9 }
+                ? { color: "#00835e", weight: 6, opacity: 0.9 }
                 : { color: "#94a3b8", weight: 3, opacity: 0.7, dashArray: "6 8" }
             }
           />
@@ -54,18 +54,18 @@ function RouteMapPreview({ routes = [], selectedIndex = 0, onSelect, stops = [],
           </CircleMarker>;
         })}
         {start && (
-          <CircleMarker center={[start[1], start[0]]} radius={8} pathOptions={{ color: "#0f766e", fillColor: "#0f766e", fillOpacity: 0.95 }}>
+          <CircleMarker center={[start[1], start[0]]} radius={8} pathOptions={{ color: "#00835e", fillColor: "#fff", fillOpacity: 0.95 }}>
             <Popup>Pickup</Popup>
           </CircleMarker>
         )}
         {end && (
-          <CircleMarker center={[end[1], end[0]]} radius={8} pathOptions={{ color: "#1e293b", fillColor: "#1e293b", fillOpacity: 0.95 }}>
+          <CircleMarker center={[end[1], end[0]]} radius={8} pathOptions={{ color: "#00835e", fillColor: "#00835e", fillOpacity: 0.95 }}>
             <Popup>Drop</Popup>
           </CircleMarker>
         )}
         <FitController routes={routes} selectedIndex={selectedIndex} />
       </MapContainer>
-      <div className="absolute bottom-6 left-2 right-2 flex max-h-20 flex-wrap items-center gap-1.5 overflow-y-auto p-1 pointer-events-none">
+      {chips && <div className="absolute bottom-6 left-2 right-2 flex max-h-20 flex-wrap items-center gap-1.5 overflow-y-auto p-1 pointer-events-none">
         {routes.map((r, i) => (
           <button
             key={i}
@@ -80,7 +80,7 @@ function RouteMapPreview({ routes = [], selectedIndex = 0, onSelect, stops = [],
             {r.label}{r.road ? ` · ${r.road}` : ""} · {r.distance_km} km · {r.duration_min} min
           </button>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }

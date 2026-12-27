@@ -1,6 +1,13 @@
 import animate from 'tailwindcss-animate';
 
+// Ridezy's own colours. The values, light and dark, are at the top of src/emerald.css.
+const ridezy = (name) => ({ opacityValue }) =>
+  !opacityValue || opacityValue.startsWith('var(')
+    ? `var(--${name})`
+    : `color-mix(in srgb, var(--${name}) calc(${opacityValue} * 100%), transparent)`;
+
 export default {
+  darkMode: ['selector', '.night'],
   content: {
     relative: true,
     files: ['./index.html', './src/**/*.{js,jsx,ts,tsx}'],
@@ -8,6 +15,17 @@ export default {
   theme: {
     extend: {
       colors: {
+        ink: ridezy('ink'), // text
+        hint: ridezy('hint'), // quieter text
+        jade: ridezy('jade'), // green text and links
+        leaf: ridezy('leaf'), // green buttons, under white text
+        'leaf-dark': ridezy('leaf-dark'), // green buttons when hovered
+        sun: ridezy('sun'), // yellow highlight
+        wrong: ridezy('wrong'), // errors
+        paper: ridezy('paper'), // page and card background
+        hover: ridezy('hover'), // soft grey background
+        rule: ridezy('rule'), // dividers and card borders
+        edge: ridezy('edge'), // field borders
         background: 'hsl(var(--background) / <alpha-value>)',
         foreground: 'hsl(var(--foreground) / <alpha-value>)',
         card: 'hsl(var(--card) / <alpha-value>)',

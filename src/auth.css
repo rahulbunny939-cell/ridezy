@@ -1,0 +1,116 @@
+/* Only the drawn parts of the login page: the scooter's route and the six code boxes.
+   Everything else is Tailwind, in the components. Colours come from emerald.css. */
+.rz-auth :focus-visible {
+  outline: 3px solid var(--sun);
+  outline-offset: 3px
+}
+
+/* The scooter rides to the pin as the code is typed. */
+.au-ride {
+  position: relative;
+  height: 56px;
+  margin: 0 4px 26px 0
+}
+
+.au-ride>* {
+  position: absolute
+}
+
+.au-ride>i {
+  left: 8px;
+  bottom: 7px;
+  border-top: 4px solid var(--leaf);
+  transition: width .35s ease-out
+}
+
+.au-ride>i:first-child {
+  right: 12px;
+  border-top: 4px dotted #9cc7b8
+}
+
+.night .au-ride>i:first-child {
+  border-color: #4d6b61
+}
+
+.au-ride>b {
+  left: 0;
+  bottom: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 5px solid var(--leaf);
+  background: var(--paper)
+}
+
+.au-pin {
+  right: 0;
+  bottom: 5px
+}
+
+.au-scooter {
+  bottom: 9px;
+  transition: left .35s ease-out;
+  color: #102e29
+}
+
+.night .au-scooter {
+  color: #dfe5e3
+}
+
+/* One real input sits, unseen, over six drawn boxes, so paste and autofill still work. */
+.au-code {
+  position: relative;
+  margin-top: 8px
+}
+
+.au-code>div {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px
+}
+
+.au-code span {
+  display: grid;
+  place-items: center;
+  height: 66px;
+  border: 2px solid var(--edge);
+  border-radius: 14px;
+  font: 700 28px/1 Sora, sans-serif
+}
+
+.au-code .is-full {
+  border-color: var(--leaf)
+}
+
+.au-code.is-wrong span {
+  border-color: var(--wrong)
+}
+
+.au-code:focus-within .is-next {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px var(--sun)
+}
+
+.au-code input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-size: 18px;
+  cursor: text
+}
+
+@media(max-width:1000px) {
+  .au-ride {
+    margin-right: 0
+  }
+}
+
+@media(prefers-reduced-motion:reduce) {
+
+  .au-ride>i,
+  .au-scooter {
+    transition: none
+  }
+}

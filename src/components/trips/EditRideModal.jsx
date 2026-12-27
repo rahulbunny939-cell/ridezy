@@ -2,9 +2,10 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { X } from "lucide-react";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { BigInput, Choices, Field } from "@/components/ui/big-input";
+import { Button } from "@/components/ui/button";
+import { Popup } from "@/components/ui/popup";
+import { formatRideDate, shortLocation } from "@/lib/format";
 import { updateRide } from "@/lib/server-fns";
 
 export default function EditRideModal({ ride, onClose }) {
@@ -20,61 +21,24 @@ export default function EditRideModal({ ride, onClose }) {
         queryClient.invalidateQueries({ queryKey: ["my-trips"] });
         queryClient.invalidateQueries({ queryKey: ["rides"] });
         onClose();
-      } else toast.error("Could not update the ride.");
+      } else if (res.reason === "past") toast.error("Choose a time that hasn't passed.");
+      else toast.error("Could not update the ride.");
     },
     onError: () => toast.error("Could not update the ride."),
   });
   const submit = (e) => {
     e.preventDefault();
-    mutation.mutate({ ride_id: ride.id, departure_time: time, seats_available: seats });
+    mutation.mutate({ ride_id: ride.id, ...(!ride.weekly_plan && { departure_time: time }), seats_available: seats });
   };
+  const total = Number(ride.seats_total) || 0;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-emerald-600/50 sm:items-center sm:p-4" onClick={onClose}>
-      <div className="w-full max-w-md rounded-t-[28px] bg-white p-5 shadow-2xl sm:rounded-[28px] sm:p-6" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h3 className="font-heading text-[16px] font-semibold text-slate-900">Edit ride</h3>
-            <p className="text-[11.5px] text-slate-500">
-              {ride.from_location} → {ride.to_location} · {ride.date}
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full text-slate-400 hover:bg-slate-100">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <form onSubmit={submit} className="mt-4 space-y-4">
-          <div className="space-y-1.5">
-            <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">{ride.weekly_plan ? "Change time in Manage schedule" : "Departure time"}</Label>
-            <Input
-              disabled={!!ride.weekly_plan}
-              value={time}
-              onChange={(e) => setTime(e.target.value)}
-              placeholder="e.g. 9:30 AM"
-              className="h-11 rounded-xl border-slate-200 bg-white"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label className="text-[11px] font-medium uppercase tracking-[0.1em] text-slate-400">
-              Available seats (of {ride.seats_total})
-            </Label>
-            <Input
-              type="number"
-              min="0"
-              max={ride.seats_total}
-              value={seats}
-              onChange={(e) => setSeats(Number(e.target.value))}
-              className="h-11 rounded-xl border-slate-200 bg-white"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={mutation.isPending}
-            className="w-full rounded-2xl bg-emerald-600 py-3.5 font-heading text-[14px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
-          >
-            {mutation.isPending ? "Saving…" : "Save changes"}
-          </button>
-        </form>
-      </div>
-    </div>
+    <Popup title="Edit ride" note={`${shortLocation(ride.from_location)} to ${shortLocation(ride.to_location)}, ${formatRideDate(ride.date)}`} onClose={onClose}>
+      <form onSubmit={submit}>
+        {ride.weekly_plan ? <p className="text-[15px] text-hint">This ride is part of your weekly commute. Change its time there.</p>
+          : <Field label="Leaving at"><BigInput type="time" required value={time} onChange={(e) => setTime(e.target.value)} /></Field>}
+        <Choices label="Free seats" value={seats} onChange={setSeats} options={Array.from({ length: total + 1 }, (_, n) => [n, n || "None"])} />
+        <Button type="submit" variant="brand" size="xl" className="mt-6 w-full" disabled={mutation.isPending}>{mutation.isPending ? "Saving…" : "Save changes"}</Button>
+      </form>
+    </Popup>
   );
 }

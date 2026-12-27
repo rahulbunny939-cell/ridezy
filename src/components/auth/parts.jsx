@@ -18,7 +18,7 @@ export function AuthError({ children }) {
 
 export function SubmitButton({ busy, busyLabel, children, ...props }) {
   return (
-    <Button type="submit" className="h-12 w-full font-medium" disabled={busy} {...props}>
+    <Button type="submit" variant="brand" size="xl" className="mt-5 w-full" disabled={busy} {...props}>
       {busy ? (
         <>
           <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />

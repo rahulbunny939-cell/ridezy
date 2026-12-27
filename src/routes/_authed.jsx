@@ -15,6 +15,7 @@ import { recordLogin, trackAppInstall, applyReferral } from "@/lib/account-fns";
 
 export const Route = createFileRoute("/_authed")({
   ssr: false,
+  head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
   beforeLoad: requireSignedIn,
   errorComponent: AuthGateError,
   component: AuthedLayout,

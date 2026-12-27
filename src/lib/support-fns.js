@@ -1,15 +1,19 @@
 import {commuteStops} from './commute.server.js';
 import { eligibleHost } from './trust';
-import { notify, notifyMatchingAlerts } from './ride-events.server';
+import { checked } from "./supabase";
+import { COMPANY } from "./company";
+import { leaveTrips } from "./leave-trips.server";
+import { withinLimit } from "./rate-limit.server";
+import { notify, notifyMatchingAlerts, notifyStaff } from './ride-events.server';
 import { orderedStops } from "./ride-segments.js";
-import { RATES, validRate, pricingFields } from "./ride-pricing.js";
+import { rateNow, pricingFields } from "./ride-pricing.js";
+import { currentRates } from "./prices.server";
 import { verifyRoute } from "./road-routes.server.js";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 
 const first = (value) => (Array.isArray(value) ? value[0] : value?.items?.[0]);
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
 const isAdminOrMod = (user) => user?.role === "admin" || user?.role === "moderator";
@@ -28,6 +32,7 @@ export const createSupportTicket = createServerFn({ method: "POST" })
     const scoped = context.scoped;
     const db = context.db;
     const user = context.user;
+    if (!await withinLimit(context.client, "help", user.id, 10, 86400)) return { ok: false, reason: "limit" };
     const profile = first(await scoped.entities.Profile.filter({ user_id: user.id }));
     const ticket = await scoped.entities.SupportTicket.create({
       user_id: user.id,
@@ -39,27 +44,8 @@ export const createSupportTicket = createServerFn({ method: "POST" })
       status: "open",
     });
     // Notify admins + moderators
-    try {
-      const staff = await db.entities.User.filter({ role: { $in: ["admin", "moderator"] } });
-      for (const s of staff) {
-        await notify(db, {
-          userId: s.id,
-          title: "New support ticket",
-          body: `${ticket.user_name} raised a ${data.category} ticket: ${data.subject}.`,
-        });
-      }
-    } catch {}
+    await notifyStaff(db, ["admin", "moderator"], "Someone needs help", `${ticket.user_name}: ${ticket.subject}`);
     return { ok: true, id: ticket.id };
-  });
-
-export const listSupportTickets = createServerFn({ method: "POST" })
-  .middleware([requireUser])
-  .validator(z.object({}))
-  .handler(async ({ context }) => {
-    if (!isAdminOrMod(context.user)) return { items: [] };
-    const db = context.db;
-    const page = await db.entities.SupportTicket.filter({}, { sort: "-created_date", limit: 50 });
-    return { items: page.items ?? page };
   });
 
 export const replySupportTicket = createServerFn({ method: "POST" })
@@ -67,8 +53,8 @@ export const replySupportTicket = createServerFn({ method: "POST" })
   .validator(
     z.object({
       ticket_id: z.string().min(1),
-      status: z.enum(["open", "in_progress", "resolved"]),
-      reply: z.string().max(2000),
+      close: z.boolean(),
+      reply: z.string().trim().min(1).max(2000),
     }),
   )
   .handler(async ({ data, context }) => {
@@ -76,83 +62,56 @@ export const replySupportTicket = createServerFn({ method: "POST" })
     const db = context.db;
     const ticket = await db.entities.SupportTicket.get(data.ticket_id);
     if (!ticket) return { ok: false, reason: "missing" };
-    const patch = { status: data.status };
-    if (data.reply.trim()) patch.admin_reply = data.reply.trim();
-    if (data.status === "resolved" && data.reply.trim()) patch.resolution_note = data.reply.trim();
-    await db.entities.SupportTicket.update(ticket.id, patch);
-    if (data.status === "resolved" || (data.reply.trim() && ticket.user_id)) {
-      await notify(db, {
-        userId: ticket.user_id,
-        title: data.status === "resolved" ? "Support ticket resolved" : "Reply from Ridezy Support",
-        body:
-          data.status === "resolved"
-            ? `Your ticket "${ticket.subject}" is resolved. ${data.reply}`.trim()
-            : `Ridezy Support replied to "${ticket.subject}": ${data.reply}`,
-      });
-    }
+    await db.entities.SupportTicket.update(ticket.id, { status: data.close ? "resolved" : "in_progress", admin_reply: data.reply, replied_at: new Date().toISOString() });
+    await notify(db, { userId: ticket.user_id, event: "support", title: "Reply from Ridezy", body: data.reply });
+    await context.log("Replied to {name}", ticket.subject, ticket.user_id);
     return { ok: true };
   });
 
-// --- Admin: signups, roles, counters ---------------------------------------
-export const listSignupsActivity = createServerFn({ method: "POST" })
+// --- Admin: people ---------------------------------------------------------
+export const findPeople = createServerFn({ method: "POST" })
   .middleware([requireUser])
-  .validator(z.object({}))
-  .handler(async ({ context }) => {
-    if (context.user.role !== "admin") return { items: [] };
-    const db = context.db;
-    const usersArr = await db.entities.User.filter({});
-    const users = (Array.isArray(usersArr) ? usersArr : usersArr?.items ?? []).sort(
-      (a, b) => new Date(b.created_date || 0) - new Date(a.created_date || 0),
-    ).slice(0, 30);
-    const ids = users.map((u) => u.id);
-    const profPage = ids.length ? await db.entities.Profile.filter({ user_id: { $in: ids } }) : [];
-    const profs = profPage.items ?? profPage;
-    const map = Object.fromEntries(profs.map((p) => [p.user_id, p]));
-    return {
-      items: users.map((u) => ({
-        id: u.id,
-        email: u.email || "",
-        full_name: u.full_name || "",
-        role: u.role || "user",
-        created_date: u.created_date || "",
-        last_login_at: map[u.id]?.last_login_at || "",
-        account_status: map[u.id]?.account_status || "active",
-        verification_status: map[u.id]?.verification_status || "unverified",
-      })),
-    };
-  });
-
-export const adminAssignRole = createServerFn({ method: "POST" })
-  .middleware([requireUser])
-  .validator(z.object({ user_id: z.string().min(1), role: z.enum(["admin", "verifier", "moderator", "user"]) }))
+  .validator(z.object({ query: z.string().trim().max(100), page: z.number().int().min(0).max(10000) }))
   .handler(async ({ data, context }) => {
-    if (context.user.role !== "admin") return { ok: false, reason: "forbidden" };
-    const db = context.db;
-    await db.entities.User.update(data.user_id, { role: data.role });
-    return { ok: true };
+    if (context.user.role !== "admin") return { items: [], total: 0 };
+    const size = 30;
+    const rows = await checked(context.client.rpc("ridezy_find_people", { p_query: data.query, p_limit: size, p_offset: data.page * size }));
+    return { items: rows, total: Number(rows[0]?.total) || 0 };
   });
 
-export const getAdminCounters = createServerFn({ method: "POST" })
+// Suspending locks the person out first, then takes them out of their trips. It can be run again if it fails partway.
+export const setSuspended = createServerFn({ method: "POST" })
   .middleware([requireUser])
-  .validator(z.object({}))
-  .handler(async ({ context }) => {
-    if (!["admin", "verifier", "moderator"].includes(context.user.role)) return { allowed: false };
-    const db = context.db;
-    const since = new Date(Date.now() - 7 * 86400000).toISOString();
-    const [usersArr, active7, installs, pending] = await Promise.all([
-      db.entities.User.filter({}),
-      db.entities.Profile.count({ last_login_at: { $gte: since } }),
-      db.entities.Profile.count({ app_installed: true }),
-      db.entities.Profile.count({ verification_status: "pending_review" }),
-    ]);
-    const users = Array.isArray(usersArr) ? usersArr : usersArr?.items ?? [];
-    return {
-      allowed: true,
-      totalUsers: users.length,
-      activeCommuters7d: active7,
-      appInstalls: installs,
-      pendingReviews: pending,
-    };
+  .validator(z.object({ user_id: z.string().min(1), reason: z.string().trim().min(3).max(300).nullable() }))
+  .handler(async ({ data, context }) => {
+    const { db, client, user } = context;
+    if (user.role !== "admin") return { ok: false, reason: "forbidden" };
+    const person = await db.entities.User.get(data.user_id);
+    if (!person) return { ok: false, reason: "missing" };
+    if (person.role && person.role !== "user") return { ok: false, reason: "staff" };
+    await db.entities.User.update(person.id, data.reason
+      ? { suspended_at: new Date().toISOString(), suspended_reason: data.reason, suspended_by: user.id }
+      : { suspended_at: null, suspended_reason: null, suspended_by: null });
+    await context.log(data.reason ? "Suspended {name}" : "Restored {name}", data.reason ?? "", person.id);
+    if (data.reason) {
+      await checked(client.from("ridezy_weekly_plans").update({ paused: true }).eq("owner_id", person.id));
+      await db.entities.PillionRequest.updateMany({ created_by_id: person.id, status: "open" }, { $set: { status: "closed" } });
+      for (const b of (await leaveTrips(context, person.id)).filter((b) => b.ride_status !== "completed")) {
+        // They can no longer end the ride themselves, so end it here and let the payment settle.
+        await db.entities.Booking.update(b.id, { ride_status: "completed", completed_at: new Date().toISOString() });
+        await notify(db, { userId: b.driver_id === person.id ? b.created_by_id : b.driver_id, event: "completed", title: "Ride closed by Ridezy",
+          body: "If you need help, call 112 or contact support. Payment can be reviewed in My Trips for 24 hours.", bookingId: b.id, rideId: b.ride_id });
+      }
+      // Last, so a half-finished suspension stays on the Waiting list. Three more missed pickups would put them back on the list.
+      await db.entities.Report.updateMany({ reported_user_id: person.id, status: "open" }, { $set: { status: "closed", decision: "suspended" } });
+      const [profile] = await db.entities.Profile.filter({ user_id: person.id });
+      if (profile) await db.entities.Profile.update(profile.id, { no_show_next: (Number(profile.no_show_count) || 0) + 3 });
+    }
+    if (person.email) await db.integrations.Core.SendEmail({ to: person.email,
+      subject: data.reason ? "Your Ridezy account is suspended" : "Your Ridezy account is open again",
+      body: data.reason ? `You can't book or offer rides for now. Reason: ${data.reason}\n\nIf you think this is a mistake, write to ${COMPANY.email}.` : "You can book and offer rides again.",
+    }).catch(() => console.warn("Suspension email failed"));
+    return { ok: true };
   });
 
 // --- Ride alerts (Notify Me) ------------------------------------------------
@@ -200,7 +159,8 @@ export const createReturnRide = createServerFn({ method: "POST" })
     }, ride.trip_type);
     if (check?.reason) return { ok: false, reason: check.reason };
 
-    const pricing = pricingFields(check.distance, validRate(ride.rate_per_km, ride.vehicle_type) ? ride.rate_per_km : RATES[ride.vehicle_type]?.initial, ride.seats_total, ride.vehicle_type);
+    const rates = await currentRates(db);
+    const pricing = pricingFields(check.distance, rateNow(ride.rate_per_km, ride.vehicle_type, rates), ride.seats_total, ride.vehicle_type, rates);
     if (!pricing) return { ok: false, reason: "no_route" };
     const auto=ride.trip_type==='commute';
     const stops = auto ? commuteStops(check,ride.to_location,ride.from_location) : ride.route_stops && orderedStops({ geometry:check.geometry, distance_m:check.metres },

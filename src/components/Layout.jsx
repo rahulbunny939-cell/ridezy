@@ -1,8 +1,9 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Plus, Search, Shield, User, Users } from "lucide-react";
 import { Brand, ThemeToggle } from "./Identity";
+import AlertsPrompt from "@/components/notifications/AlertsPrompt";
 import NotificationBell from "@/components/notifications/NotificationBell";
-import InstallBanner from "@/components/pwa/InstallBanner";
+import InstallApp from "@/components/pwa/InstallApp";
 
 const TABS = [
   { to: "/find", label: "Find a Ride", icon: Search },
@@ -33,7 +34,7 @@ export default function Layout({ children, isAdmin = false }) {
                   to={tab.to}
                   className={`flex items-center gap-2 rounded-full px-4 py-2 text-[13px] font-medium transition-all duration-200 ${
                     active
-                      ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+                      ? "bg-white text-emerald-700 ring-1 ring-emerald-200"
                       : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"
                   }`}
                 >
@@ -50,7 +51,7 @@ export default function Layout({ children, isAdmin = false }) {
               to="/profile"
               className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] font-medium transition-colors ${
                 isActive("/profile")
-                  ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                  ? "border-emerald-300 bg-white text-emerald-700"
                   : "border-slate-200 text-slate-600 hover:border-emerald-300 hover:text-emerald-700"
               }`}
             >
@@ -62,8 +63,9 @@ export default function Layout({ children, isAdmin = false }) {
       </header>
 
       <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 md:pt-10">
-        <InstallBanner />
         {children}
+        <InstallApp canHide className="mt-8 md:hidden" />
+        <AlertsPrompt />
       </main>
 
       <nav className="rz-dock fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden">

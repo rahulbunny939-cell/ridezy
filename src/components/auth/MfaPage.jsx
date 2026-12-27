@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Shield } from 'lucide-react';
 import { AuthLayout } from './AuthLayout';
 import { AuthError, SubmitButton } from './parts';
+import { BigInput } from '@/components/ui/big-input';
 import { checked, supabase } from '@/lib/supabase';
 import { safeReturnTo } from '@/lib/authReturnTo';
 
@@ -20,10 +20,10 @@ export function MfaPage() {
       window.location.replace(safeReturnTo());
     } catch (err) { setError(err.message); setBusy(false); }
   }
-  return <AuthLayout icon={Shield} title="Verify your sign-in" subtitle="Enter your authenticator code">
-    <form onSubmit={verify} className="space-y-4">
+  return <AuthLayout title="Verify your sign-in" subtitle="Enter your authenticator code">
+    <form onSubmit={verify} className="mt-7">
       <AuthError>{error}</AuthError>
-      <input className="w-full rounded border p-3" name="code" aria-label="Authenticator code" autoComplete="one-time-code" pattern="[0-9]{6}" required />
+      <BigInput inputMode="numeric" name="code" aria-label="Authenticator code" autoComplete="one-time-code" pattern="[0-9]{6}" required />
       <SubmitButton busy={busy} busyLabel="Verifying…">Verify</SubmitButton>
     </form>
   </AuthLayout>;

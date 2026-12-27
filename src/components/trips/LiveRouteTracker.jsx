@@ -1,12 +1,9 @@
-import {useEffect,useState,lazy,Suspense} from 'react';
-import {createPortal} from 'react-dom';
+import {useEffect,useState} from 'react';
 import {useServerFn} from '@tanstack/react-start';
 import {toast} from 'sonner';
-import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {pickupAction} from '@/lib/trip-actions';
 import {postAlert} from '@/lib/ride-alerts';
 
-const MapView=lazy(()=>import('./RouteMapView'));
 const active=b=>b.status==='accepted' && b.heading && b.ride_status==='scheduled';
 
 function Stream({id}){
@@ -33,7 +30,7 @@ function Stream({id}){
   return null;
 }
 
-function Estimate({b,open}){
+function ArrivalAlert({b}){
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{const tick=setInterval(()=>setNow(Date.now()),1000);return ()=>clearInterval(tick);},[]);
   const stale=now-Date.parse(b.host_live_at)>30000;
@@ -42,30 +39,13 @@ function Estimate({b,open}){
     if(Number.isInteger(mins) && !stale) postAlert({kind:'eta',rideId:b.ride_id,booking:b.id,minutes:mins});
   },[b.id,b.ride_id,mins,stale]);
   useEffect(()=>()=>{postAlert({kind:'eta',rideId:b.ride_id,close:true});},[b.ride_id]);
-  return <button type="button" onClick={open} className="fixed top-[calc(3.5rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 rounded-full bg-gray-900/95 text-white px-3.5 py-1.5 text-xs font-semibold shadow-lg select-none cursor-pointer whitespace-nowrap">
-    {Number.isInteger(mins)?(stale?'Last seen ~':'Ridezy \u00b7 ~')+mins+' mins away':'Ridezy \u00b7 Waiting for GPS'}
-  </button>;
+  return null;
 }
 
-export default function LiveRouteTracker({offered,booked,focus}){
-  const [map,setMap]=useState(null);
-  useEffect(()=>{
-    const show=e=>setMap(e.detail);
-    window.addEventListener('pickup-map',show);
-    return ()=>window.removeEventListener('pickup-map',show);
-  },[]);
-  useEffect(()=>{if(focus?.panel==='heading')setMap(focus.booking);},[focus]);
-  const rides=booked.filter(active);
-  const selected=rides.find(b=>b.id===map);
-  const first=selected||rides[0];
+// Shows nothing: a host's phone sends its position on the way to pickup, and a rider gets arrival alerts.
+export default function LiveRouteTracker({offered,booked}){
   return <>
     {offered.flatMap(r=>r.requests.filter(active).map(b=><Stream key={b.id} id={b.id}/>))}
-    {first && createPortal(<Estimate key={first.id} b={first} open={()=>setMap(first.id)}/>,document.body)}
-    {selected && <Dialog open onOpenChange={()=>setMap(null)}><DialogContent className="w-[94vw] rounded-2xl">
-      <DialogTitle>Live Pickup Tracker</DialogTitle>
-      <DialogDescription>{selected.pickup_junction || selected.from_location}</DialogDescription>
-      <Suspense fallback="Loading map..."><MapView start={{lat:selected.start_lat,lng:selected.start_lng}}
-        end={{lat:selected.end_lat,lng:selected.end_lng}} hostLive={selected.host_lat!=null?{lat:selected.host_lat,lng:selected.host_lng}:null}/></Suspense>
-    </DialogContent></Dialog>}
+    {booked.filter(active).slice(0,1).map(b=><ArrivalAlert key={b.id} b={b}/>)}
   </>;
 }
