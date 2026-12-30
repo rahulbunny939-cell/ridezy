@@ -2,6 +2,7 @@
 // Only report variable names. Never log secret values or webhook URLs with tokens.
 const env=process.env;
 const groups={
+  'Twilio SMS verification':['TWILIO_ACCOUNT_SID','TWILIO_AUTH_TOKEN','TWILIO_VERIFY_SERVICE_SID'],
   'WhatsApp verification':['RIDEZY_SUPPORT_WHATSAPP','WHATSAPP_PHONE_NUMBER_ID','WHATSAPP_APP_SECRET','WHATSAPP_WEBHOOK_VERIFY_TOKEN'],
   'WhatsApp alerts':['WHATSAPP_PHONE_NUMBER_ID','WHATSAPP_ACCESS_TOKEN'],
   'Email alerts':['RESEND_API_KEY','RIDEZY_EMAIL_FROM'],

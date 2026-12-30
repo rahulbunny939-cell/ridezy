@@ -1,5 +1,5 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useMemo, useEffect } from "react";
+import { createContext, useContext, useMemo, useEffect, useRef } from "react";
 import { sessionUser, supabase, checked, configured } from "./supabase";
 import { currentPath } from "./authReturnTo";
 import { disconnectDevice } from "./ride-alerts";
@@ -19,6 +19,7 @@ const AuthContext = createContext(null);
  * matches the server markup. Gate user-specific UI on `isLoadingAuth`.
  */
 export function AuthProvider({ children }) {
+  const afterLogout = useRef("/");
   const queryClient = useQueryClient();
   const { data, error, isPending } = useQuery(authQuery);
 
@@ -28,7 +29,7 @@ export function AuthProvider({ children }) {
     const { data: subscriptionData } = supabase().auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT" || (currentId && session && currentId !== session.user.id)) {
         queryClient.clear();
-        window.location.replace(event === "SIGNED_OUT" ? "/" : "/login");
+        window.location.replace(event === "SIGNED_OUT" ? afterLogout.current : "/login");
       }
     });
     return () => subscriptionData.subscription.unsubscribe();
@@ -42,7 +43,12 @@ export function AuthProvider({ children }) {
       authError: data?.error ?? (error ? { type: "unknown", message: error.message ?? "Failed to load session" } : null),
       refresh: () => queryClient.fetchQuery({ ...authQuery, staleTime: 0 }),
       // The next person on this device must not get this person's alerts.
-      logout: async () => { await disconnectDevice(); return checked(supabase().auth.signOut({scope:"local"})); },
+      logout: async (options) => {
+        await disconnectDevice();
+        afterLogout.current = options?.staffLogin === true ? "/login?returnTo=%2Fadmin" : "/";
+        try { return await checked(supabase().auth.signOut({scope:"local"})); }
+        catch (error) { afterLogout.current = "/"; throw error; }
+      },
       navigateToLogin: () => window.location.assign("/login?returnTo=" + encodeURIComponent(currentPath())),
     }),
     [data, error, isPending, queryClient],

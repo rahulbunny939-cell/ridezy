@@ -54,3 +54,6 @@ Run `node --test tests/*.test.js` and `npm run build`. The notification tests mo
 New city offers store the selected route and fixed offsets at intervals of up to 50 m. Earlier rides retain their original stops to preserve booking indexes. Set RIDEZY_FOOT_OSRM_URL to a dedicated pedestrian OSRM base URL for production. The default public FOSSGIS service is for light testing only. It receives search coordinates and nearby on-route points. The local throttle is per server process and does not coordinate multiple Vercel instances.
 
 For each search the matcher checks up to 36 candidate routes from the first 500 records, with up to three pickup and three drop-off candidates per route. Walking distance includes routing snap gaps. A gap over 35 m, disconnected walk or walk over 800 m is rejected. The minimum shared distance is 1.5 km or the full route if shorter. Confirm safe stopping and pedestrian access before accepting.
+## SMS phone verification
+
+Set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID in .env.local and the hosting environment. Use a six-digit Twilio Verify service with SMS enabled for India. Keep these values server-only. Restart development or redeploy after configuration. Test from Profile with a verified trial destination. Email sign-in remains separate. WhatsApp verification is optional.

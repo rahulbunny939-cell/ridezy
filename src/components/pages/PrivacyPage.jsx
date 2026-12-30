@@ -56,7 +56,7 @@ const SECTIONS = [
     <p>Other companies provide parts of the service. Each receives only what its part needs.</p>
     <Facts head={["Service", "What it receives"]} rows={[
       ["Hosting, database and file storage", "Your account, documents, trips and messages, and your IP address."],
-      ["Email, WhatsApp and calls", "Your email address or mobile number, and the alert or verification message. We ask for calls not to be recorded."],
+      ["Email, SMS, WhatsApp and calls", "Twilio Verify processes your mobile number and SMS code for phone verification. Other providers handle your email or mobile number and alert messages. We ask for calls not to be recorded."],
       ["Alerts on your device", "Your browser’s maker (Google, Apple, Mozilla or Microsoft) delivers them. We encrypt each alert, so they can’t read it."],
       ["Maps and directions", "The places you search for, route points, a host’s position on the way to a pickup, and your IP address. Your name and account are not sent."],
       ["Google login, fonts and logo", "Your IP address and, if you choose Google login, that you are logging in to Ridezy."],

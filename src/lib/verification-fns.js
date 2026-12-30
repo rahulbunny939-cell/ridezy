@@ -6,11 +6,15 @@ import { basicVerified, personVerified, PHOTO_IDS, validMobile } from './trust';
 import { normalizePlate,validateRC,validateDL } from './indian-docs';
 import { indiaTime } from './departure';
 import { notify } from './ride-events.server';
+import { smsReady, verifySms } from './twilio.server';
 
 const mine = async ctx => (await ctx.scoped.entities.Profile.filter({user_id:ctx.user.id}))[0];
 export const whatsappCheck = createServerFn({method:'POST'}).middleware([requireUser])
-.validator(z.object({resume:z.boolean().optional(),code:z.string().regex(/^RIDEZY-[A-Z0-9]{6}$/).optional()}))
+.validator(z.object({resume:z.boolean().optional(),code:z.string().regex(/^RIDEZY-[A-Z0-9]{6}$/).optional(),
+  sms:z.boolean().optional(),otp:z.string().regex(/^\d{6}$/).optional(),options:z.boolean().optional()}))
 .handler(async({context:ctx,data})=>{
+  if (data.options) return {sms:smsReady(), whatsapp:!!(process.env.RIDEZY_SUPPORT_WHATSAPP &&
+    process.env.WHATSAPP_APP_SECRET && process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN)};
   const p = await mine(ctx);
   if (!p || !validMobile(p.phone) || !ctx.user.email) return {error:'Save your profile with a valid Indian number first.'};
   if (data.code) return {verified: await checked(ctx.client.rpc('ridezy_confirm_phone',{uid:ctx.user.id,challenge:data.code}))};
@@ -19,11 +23,12 @@ export const whatsappCheck = createServerFn({method:'POST'}).middleware([require
   const others = holders.map(h=>h.user_id).filter(id=>id && id!==ctx.user.id);
   if (others.length && (await ctx.db.entities.User.filter({id:{$in:others}})).some(u=>u.suspended_at))
     return {error:"This number can't be used. Write to support if you need help."};
+  if (data.sms) return verifySms(ctx.client,ctx.user.id,p.phone,data.otp);
   const support = process.env.RIDEZY_SUPPORT_WHATSAPP?.replace(/\D/g,'');
   if (!/^\d{10,15}$/.test(support || '') || !process.env.WHATSAPP_APP_SECRET || !process.env.WHATSAPP_PHONE_NUMBER_ID ||
       !process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN) return {error:"Phone verification isn't open yet. Your number is saved."};
   if(data.resume){
-    const active=await checked(ctx.client.from('ridezy_wa_sessions').select('code,expires_at,received')
+    const active=await checked(ctx.client.from('ridezy_wa_sessions').select('code,expires_at,received').like('code','RIDEZY-%')
       .eq('user_id',ctx.user.id).eq('phone','91'+p.phone).gt('expires_at',new Date().toISOString()).maybeSingle());
     return active ? {code:active.code,expiresAt:Date.parse(active.expires_at),received:active.received,support} : {};
   }

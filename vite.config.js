@@ -6,7 +6,7 @@ import { defineConfig, loadEnv } from 'vite';
 
 export default defineConfig(({ mode }) => {
   // Only server integrations. Vite's browser envPrefix remains VITE_.
-  const env = loadEnv(mode, process.cwd(), ['SUPABASE_', 'WHATSAPP_', 'RIDEZY_', 'RESEND_', 'EXOTEL_']);
+  const env = loadEnv(mode, process.cwd(), ['SUPABASE_', 'WHATSAPP_', 'RIDEZY_', 'RESEND_', 'EXOTEL_', 'TWILIO_']);
   for (const [key,value] of Object.entries(env)) {
     if (value) process.env[key] = value;
   }

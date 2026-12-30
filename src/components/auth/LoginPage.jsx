@@ -3,7 +3,7 @@ import { AuthLayout } from "@/components/auth/AuthLayout";
 import { AuthError, GoogleButton, OrDivider, SubmitButton } from "@/components/auth/parts";
 import { BigInput } from "@/components/ui/big-input";
 import { emailError } from "@/lib/email-code";
-import { sendEmailCode, verifyEmailCode } from "@/lib/supabase";
+import { sendEmailCode, verifyEmailCode, supabase } from "@/lib/supabase";
 import { safeReturnTo } from "@/lib/authReturnTo";
 
 const WAIT = 60; // Supabase sends one code per address each minute.
@@ -22,6 +22,17 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const codeInput = useRef(null);
+
+  // A sign-in link can open in another tab on the same origin.
+  useEffect(() => {
+    if (!sent || busy || done) return;
+    const { data: { subscription } } = supabase().auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_IN" && session?.user?.email?.toLowerCase() === email.trim().toLowerCase()) {
+        window.location.replace(returnTo);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, [sent, busy, done, email, returnTo]);
 
   useEffect(() => {
     if (!wait) return;
@@ -71,12 +82,13 @@ export function LoginPage() {
   if (done) return <AuthLayout title="You're in" subtitle="One moment." ride={1}/>;
 
   if (sent) return (
-    <AuthLayout title="Enter your code" ride={error ? 0 : 0.08 + code.length * 0.13} subtitle={<>
-      We sent 6 digits to <strong className="text-ink [overflow-wrap:anywhere]">{email.trim()}</strong>.{" "}
+    <AuthLayout title="Check your email" ride={error ? 0 : 0.08 + code.length * 0.13} subtitle={<>
+      Look for a sign-in email at <strong className="text-ink [overflow-wrap:anywhere]">{email.trim()}</strong>.{" "}
       <button type="button" className={LINK + " -my-[11px] underline"} disabled={busy} onClick={() => { setSent(false); setError(""); }}>Change</button>
     </>}>
-      <form className="mt-7" onSubmit={(event) => { event.preventDefault(); verify(code); }}>
-        <label className="font-bold" htmlFor="login-code">Code from your email</label>
+      <p className="mt-5 rounded-2xl bg-hover p-4 text-[16px]">Open the latest email and tap <strong>Sign in</strong> in this browser. If you received a link, you don’t need a code.</p>
+      <form className="mt-5" onSubmit={(event) => { event.preventDefault(); verify(code); }}>
+        <label className="font-bold" htmlFor="login-code">Got a six-digit code instead?</label>
         <div className={"au-code" + (error ? " is-wrong" : "")}>
           <div aria-hidden="true">{Array.from({ length: DIGITS }, (_, i) =>
             <span key={i} className={(i < code.length ? "is-full" : "") + (i === Math.min(code.length, DIGITS - 1) ? " is-next" : "")}>{code[i]}</span>)}</div>
@@ -105,7 +117,7 @@ export function LoginPage() {
           <label className="font-bold" htmlFor="login-email">Email</label>
           <BigInput id="login-email" className="mt-2" type="email" autoComplete="email" autoFocus required placeholder="you@example.com"
             value={email} onChange={(e) => setEmail(e.target.value)}/>
-          <SubmitButton busy={busy || wait > 0} busyLabel={busy ? "Sending..." : "Try again in " + wait + "s"}>Send code</SubmitButton>
+          <SubmitButton busy={busy || wait > 0} busyLabel={busy ? "Sending..." : "Try again in " + wait + "s"}>Send sign-in email</SubmitButton>
         </form>
       </div>
       <p className="mt-auto pt-[22px] text-center text-sm leading-normal text-hint min-[601px]:mt-[22px] min-[601px]:pt-0 min-[1001px]:text-start">
