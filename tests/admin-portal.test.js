@@ -176,16 +176,16 @@ test('a help reply is sent, saved and closes only when asked', async () => {
   assert.equal(s.rows.SupportTicket[0].status, 'resolved');
 });
 
-const NEW = { Car: { min: 4, initial: 6, max: 8 }, Bike: { min: 3, initial: 4, max: 5 } };
+const NEW = { category:"Metro", Car: { min: 4, initial: 6, max: 8 }, Bike: { min: 2, initial: 3, max: 4 } };
 test('price rules: steps, order and an upper limit', () => {
   const car = (Car) => ratesProblem({ ...NEW, Car });
   assert.equal(ratesProblem(NEW), '');
-  assert.match(car({ min: 4.2, initial: 6, max: 8 }), /50 paise/);
-  assert.match(car({ min: 0, initial: 6, max: 8 }), /50 paise/);
-  assert.match(car({ min: NaN, initial: 6, max: 8 }), /50 paise/);
+  assert.match(car({ min: 4.2, initial: 6, max: 8 }), /25 paise/);
+  assert.match(car({ min: 0, initial: 6, max: 8 }), /25 paise/);
+  assert.match(car({ min: NaN, initial: 6, max: 8 }), /25 paise/);
   assert.match(car({ min: 7, initial: 6, max: 8 }), /between/);
   assert.match(car({ min: 7, initial: 8, max: 80 }), /₹50/);
-  assert.deepEqual(ratesDiff(RATES, withRates(NEW)), [['Car, lowest', '₹3.50 to ₹4.00'], ['Car, suggested', '₹5.00 to ₹6.00'], ['Car, highest', '₹6.50 to ₹8.00']]);
+  assert.deepEqual(ratesDiff(RATES, withRates(NEW)), [['Car, lowest', '₹3.50 to ₹4.00'], ['Car, suggested', '₹4.50 to ₹6.00'], ['Car, highest', '₹5.50 to ₹8.00']]);
 });
 test('new prices apply to new rides only and are recorded', async () => {
   const s = setup();
@@ -193,7 +193,7 @@ test('new prices apply to new rides only and are recorded', async () => {
   await admin(s, 'setRates', NEW);
   await admin(s, 'setRates', NEW);
   assert.deepEqual([s.rows.AppConfig.length, done(s).length], [1, 3]);
-  Object.assign(s.rows.Ride[0], { rate_per_km: 3.5, price_per_seat: 42 });
+  Object.assign(s.rows.Ride[0], { start_lat:17.44,start_lng:78.35,end_lat:17.41,end_lng:78.45,rate_per_km: 3.5, price_per_seat: 42 });
   const res = await s.call('createReturnRide', 'host', { ride_id: 'ride' });
   assert.ok(res.ok, res.reason);
   const back = s.rows.Ride.at(-1);

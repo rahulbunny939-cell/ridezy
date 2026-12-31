@@ -1,4 +1,5 @@
-export const CITY_LIMIT = 65;
+export const CITY_LIMIT = 75;
+export const WALK_LIMIT = 1000;
 
 export const haversineKm = (a, b) => {
   if (!a || !b || Number.isNaN(a.lat) || Number.isNaN(b.lat)) return 0;

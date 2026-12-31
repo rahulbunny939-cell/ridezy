@@ -1,9 +1,10 @@
+import { priceCategory } from './pricing-zone.js';
 import { commuteWeek, WEEKDAYS, planPatch } from "./commute-week.js";
 import {commuteStops, matchCommutes, publicRoute} from './commute.server.js';
 import { orderedStops, segmentQuote, matchStops } from "./ride-segments.js";
-import { RATES, rateNow, pricingFields, reductionFloor } from "./ride-pricing.js";
+import { RATES, seatOptions, seatQuote, repeatPrice, reductionFloor } from "./ride-pricing.js";
 import { currentRates } from "./prices.server";
-import { haversineKm } from "./city-limit.js";
+import { haversineKm, WALK_LIMIT } from "./city-limit.js";
 import { getRoadRoutes, verifyRoute, verifyCommute } from "./road-routes.server.js";
 import { canDepart, indiaTime } from "./departure";
 import { normalizePlate, plateHint, validateRC } from "./indian-docs";
@@ -136,7 +137,6 @@ export const createRide = createServerFn({ method: "POST" })
       date: z.string().date(),
       departure_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
       seats: z.number().int().min(1).max(RATES.Car.maxSeats),
-      rate_per_km: z.number(),
       price_per_seat: z.number().int().min(0).max(50000),
       stops: z.array(z.object({ label: z.string().trim().min(1).max(160), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) })).max(20).default([]),
       route_key:z.string().length(64).optional(),
@@ -181,7 +181,9 @@ export const createRide = createServerFn({ method: "POST" })
     const check = await verifyRoute(data, data.trip_type);
     if (check?.reason) return { status: check.reason };
     const dist = check.distance;
-    const pricing = pricingFields(dist, data.rate_per_km, seats, data.vehicle_type, await currentRates(context.db));
+    const category = priceCategory(data, dist);
+    const options = seatOptions(dist, seats, data.vehicle_type, (await currentRates(context.db))[category]);
+    const pricing = seatQuote(options, data.price_per_seat, dist, seats);
     if (!pricing || pricing.price_per_seat !== data.price_per_seat || dist !== data.route_distance_km)
       return { status: "fare_changed" };
     const auto = data.trip_type==="commute";
@@ -209,6 +211,7 @@ export const createRide = createServerFn({ method: "POST" })
       seats_available: seats,
       available_seats: seats,
       ...pricing,
+      pricing_category: category,
       route_landmarks: auto ? "" : stops.slice(1,-1).map(p => p.label).join(", "),
       route_distance_km: dist,
       distance_km: dist,
@@ -1096,8 +1099,9 @@ export const acceptPillionRequest = createServerFn({ method: "POST" })
     const seats = isBike ? 1 : Math.min(RATES.Car.maxSeats, Number(latest.seats_total) || 1);
     const { reason, distance: dist } = await verifyCommute(req);
     if (reason) return { ok: false, reason };
-    const rates = await currentRates(db);
-    const pricing = pricingFields(dist, rateNow(latest.rate_per_km, latest.vehicle_type, rates), seats, latest.vehicle_type, rates);
+    const category = priceCategory(req, dist);
+    const rates = (await currentRates(db))[category];
+    const pricing = repeatPrice(dist, latest.rate_per_km, seats, latest.vehicle_type, rates);
     if (!pricing) return { ok: false, reason: "no_route" };
     const hostName = profile?.name || user.full_name || "Host";
     // Last check before booking, after the slow route lookup.
@@ -1128,6 +1132,7 @@ export const acceptPillionRequest = createServerFn({ method: "POST" })
         seats_available: seats - 1,
         available_seats: seats - 1,
         ...pricing,
+        pricing_category: category,
         route_landmarks: "",
         route_distance_km: dist,
         distance_km: dist,
@@ -1488,7 +1493,7 @@ export const listPillionsAlongRoute = createServerFn({ method: "POST" })
       const hopIn = poly.length ? nearestOnPoly(poly, r.start_lat, r.start_lng) : null;
       const hopOff = poly.length ? nearestOnPoly(poly, r.end_lat, r.end_lng) : null;
       const walkIn = hopIn ? Math.round(hopIn.distKm * 10) / 10 : 99;
-      if (walkIn > 2.5) continue;
+      if (ride.trip_type === "commute" ? !(hopIn && hopOff && hopIn.distKm*1000 <= WALK_LIMIT && hopOff.distKm*1000 <= WALK_LIMIT && hopIn.cumKm < hopOff.cumKm) : walkIn > 2.5) continue;
       const walkOut = hopOff ? Math.round(hopOff.distKm * 10) / 10 : 0;
       const shared = hopIn && hopOff ? Math.abs(Math.round((hopOff.cumKm - hopIn.cumKm) * 10) / 10) : 0;
       let pct = 0;

@@ -1,14 +1,14 @@
-import { haversineKm } from './city-limit.js';
+import { haversineKm, CITY_LIMIT, WALK_LIMIT as LIMIT } from './city-limit.js';
 import { segmentQuote } from './ride-segments.js';
 import { canDepart } from './departure.js';
 
 const distance = (a,b) => haversineKm(a,b)*1000;
-const LIMIT = 800;
+
 
 // Stable route offsets keep every existing booking index valid for the life of a ride.
 export function commuteStops(route,from,to) {
   const length=Math.round(route.metres);
-  if (!(length>0 && length<=65000)) return null;
+  if (!(length>0 && length<=CITY_LIMIT*1000)) return null;
   const path=route.geometry.map(([lng,lat])=>({lat,lng}));
   const cumulative=[0];
   for(let i=1;i<path.length;i++) cumulative.push(cumulative[i-1]+distance(path[i-1],path[i]));

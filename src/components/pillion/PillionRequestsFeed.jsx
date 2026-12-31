@@ -25,7 +25,7 @@ export default function PillionRequestsFeed() {
         queryClient.invalidateQueries({ queryKey: ["pillion-requests"] });
         queryClient.invalidateQueries({ queryKey: ["my-trips"] });
       } else if (res.reason === "city_limit") {
-        toast.error("City Commute is limited to 65 km. Offer this route as Intercity.");
+        toast.error("City Commute is limited to 75 km. Offer this route as Intercity.");
       } else if (res.reason === "no_route") {
         toast.error("Could not verify the commute distance. Try again.");
       } else if (res.reason === "no_vehicle") {

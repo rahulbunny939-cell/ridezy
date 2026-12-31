@@ -1,3 +1,4 @@
+import { priceCategory } from "@/lib/pricing-zone";
 import { commuteWeek, DEFAULT_DAYS, WEEKDAYS } from "@/lib/commute-week";
 import { suggestStops } from "@/lib/route-suggestions";
 import { checkCityRoute, CITY_LIMIT } from "@/lib/city-limit";
@@ -20,7 +21,7 @@ import SeatPicker, { countSeats } from "@/components/offer/SeatPicker";
 import TripFields from "@/components/locations/TripFields";
 import ClockTimePicker from "@/components/offer/ClockTimePicker";
 import { useRates } from "@/hooks/use-rates";
-import { pricingFields, rateNow } from "@/lib/ride-pricing";
+import { seatOptions, seatQuote } from "@/lib/ride-pricing";
 import FuelPricing from "@/components/offer/FuelPricing";
 import RouteSuggestions from "@/components/offer/RouteSuggestions";
 import WaypointChips from "@/components/offer/WaypointChips";
@@ -52,7 +53,7 @@ const EMPTY = {
   date: "",
   departure_time: "",
   seats: 2,
-  rate: null, // The suggested rate until the host picks one.
+  seatAmount: null,
   route_distance_km: "",
   route_landmarks: "",
   women_only: false,
@@ -110,8 +111,8 @@ export default function OfferRideForm() {
   const isVerifiedFemale = profile?.gender === "female" && profile?.gender_verified === true;
   const hasOffice = Boolean(profile?.office_name?.trim());
   const isBike = form.vehicle_type === "Bike";
-  const rates = useRates();
-  const rate = rateNow(form.rate, form.vehicle_type, rates);
+  const category = priceCategory(form, Number(form.route_distance_km));
+  const rates = useRates()[category];
   const [dismissed, setDismissed] = useState(false);
   const [serverLimit, setServerLimit] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -238,7 +239,9 @@ export default function OfferRideForm() {
     finally { if (version === stopVersion.current) setLoadingNames(false); }
   };
 
-  const fare = pricingFields(road?.distance_km, rate, form.seats, form.vehicle_type, rates);
+  const options = seatOptions(road?.distance_km, form.seats, form.vehicle_type, rates);
+  const fareKey = [category, form.vehicle_type, road?.key, road?.distance_km].join(":");
+  const fare = (form.fareKey === fareKey && seatQuote(options, form.seatAmount, road?.distance_km, form.seats)) || options?.suggested;
   const ring = (name) => (fieldError === name ? "of-bad" : "");
 
   const fail = (field, msg, action = false) => {
@@ -317,7 +320,6 @@ export default function OfferRideForm() {
       date: form.date,
       departure_time: form.departure_time,
       seats: isBike ? 1 : form.seats,
-      rate_per_km: rate,
       price_per_seat: fare.price_per_seat,
       stops: city ? [] : waypointOptions.filter(p => waypoints.includes(p.id)).map(({label,lat,lng}) => ({label,lat,lng})),
       route_distance_km: dist,
@@ -334,7 +336,7 @@ export default function OfferRideForm() {
   const changeSeats = (next) => { setLayout(next); set({ seats: countSeats(next) }); };
   const changeVehicle = (vehicle_type) => {
     if (vehicle_type === form.vehicle_type) return;
-    set({ vehicle_type, vehicle_model: "", rate: null, seats: vehicle_type === "Bike" ? 1 : countSeats(layout) });
+    set({ vehicle_type, vehicle_model: "", seatAmount: null, seats: vehicle_type === "Bike" ? 1 : countSeats(layout) });
   };
   const blocked = mutation.isPending || overLimit || routesLoading || noRoute;
   const days = form.commuteDays.length === 7 ? "Every day"
@@ -359,10 +361,10 @@ export default function OfferRideForm() {
   return (
     <form ref={formTop} data-current={step} onSubmit={submit} noValidate className="of-form">
       <Popup open={overLimit && !dismissed && !routesLoading} onClose={() => setDismissed(true)} title="Switch to Intercity?"
-        note={`City commutes go up to ${CITY_LIMIT} km and this route is longer. Offer it as a one-time Intercity ride, or pick a shorter route.`}>
+        note={`Commutes go up to ${CITY_LIMIT} km and this route is longer. Offer it as a one-time Intercity ride, or pick a shorter route.`}>
         <div className="space-y-2 pt-1">
           <Button type="button" variant="brand" size="xl" className="w-full" onClick={() => changeType("intercity")}>Switch to Intercity</Button>
-          <Button type="button" variant="quiet" size="xl" className="w-full text-base" onClick={() => setDismissed(true)}>Keep City commute</Button>
+          <Button type="button" variant="quiet" size="xl" className="w-full text-base" onClick={() => setDismissed(true)}>Keep Commute</Button>
         </div>
       </Popup>
 
@@ -377,7 +379,7 @@ export default function OfferRideForm() {
         <section data-step="1" className="of-step">
           <h2 tabIndex={-1}>Where are you driving?</h2>
           <Segments className="mb-4 mt-[18px] max-md:flex" label="Trip type" value={form.trip_type} onChange={changeType}
-            options={[["commute", "City commute"], ["intercity", "Intercity"]]}/>
+            options={[["commute", "Commute"], ["intercity", "Intercity"]]}/>
           <TripFields className={ring("from") || ring("to")} fromRef={refs.from} toRef={refs.to} onSwap={swap}
             from={{ value: form.from_location, placeholder: "Starting location",
               onChange: (v) => set({ from_location: v, start_lat: null, start_lng: null }),
@@ -390,7 +392,7 @@ export default function OfferRideForm() {
             <RouteSuggestions routes={routes} selected={selectedRoute} onSelect={selectRoute} loading={routesLoading}/>
             {overLimit && !routesLoading ? (
               <div role="alert" className="of-error">
-                Choose a route of {CITY_LIMIT} km or less for a City commute.
+                Choose a route of {CITY_LIMIT} km or less for a Commute.
                 <button type="button" onClick={() => setDismissed(false)}>Switch to Intercity</button>
               </div>
             ) : noRoute && (
@@ -400,7 +402,7 @@ export default function OfferRideForm() {
               </div>
             )}
           </div>
-          {city ? <p className="of-hint">Stay on your route. Riders walk up to 800 m to meet you.</p> : <>
+          {city ? <p className="of-hint">Stay on your route. Riders walk up to 1 km at each end.</p> : <>
             <h3>Stops along the way</h3>
             <WaypointChips options={waypointOptions} selected={waypoints} onToggle={toggleStop} loading={loadingNames} hasRoute={!!road}/>
             <p className="of-hint">Riders pay for their part of the trip. A seat is free again after a rider gets off.</p>
@@ -460,9 +462,9 @@ export default function OfferRideForm() {
             <SeatPicker value={layout} onChange={changeSeats}/>
             <p className="of-hint">Riders see how many seats are free, not which ones.</p>
           </>}
-          <h3>Your rate per kilometre</h3>
+          <h3>{road ? category + " | " : ""}Price per seat</h3>
           <div ref={refs.price}>
-            <FuelPricing limits={rates[form.vehicle_type]} rate={rate} fare={fare} distance={road?.distance_km} onChange={rate => set({ rate })}/>
+            <FuelPricing options={options} fare={fare} distance={road?.distance_km} onChange={seatAmount => set({ seatAmount, fareKey })}/>
           </div>
         </section>
 

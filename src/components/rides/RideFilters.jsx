@@ -41,7 +41,7 @@ export default function RideFilters({ tripType, onTripType, filters, onChange, e
       </TripFields>
       {open && ready && <Button type="button" variant="brand" size="xl" className="mt-3 w-full md:hidden" onClick={() => { setTouched(false); onEditing(false); }}>Show rides</Button>}
       {tripType === "commute" && (filters.from || filters.to) && !(filters.origin && filters.destination) &&
-        <p className="mt-3 text-[15px] text-hint">Pick both places from the list or map to see rides within an 800&nbsp;m walk.</p>}
+        <p className="mt-3 text-[15px] text-hint">Pick both places from the list or map to see rides within a 1&nbsp;km walk.</p>}
     </section>
   );
 }

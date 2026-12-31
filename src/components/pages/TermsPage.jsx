@@ -4,13 +4,13 @@ import { CITY_LIMIT } from "@/lib/city-limit";
 import { useRates } from "@/hooks/use-rates";
 
 // Keep this true. When a ride rule changes in the app, change it here and move the date.
-const UPDATED = "27 December 2026";
+const UPDATED = "31 December 2026";
 const rupees = (n) => `₹${Number.isInteger(n) ? n : n.toFixed(2)}`;
 const range = ({ min, max }) => `${rupees(min)} to ${rupees(max)} a km for each seat`;
 
 function HostRates() {
-  const { Car, Bike } = useRates();
-  return <Facts head={["Vehicle", "Rate a host can set"]} rows={[["Car", range(Car)], ["Bike", range(Bike)]]} />;
+  const tables = useRates();
+  return <Facts head={["Vehicle", "Rate a host can set"]} rows={Object.entries(tables).flatMap(([name,{Car,Bike}]) => [[name+" car",range(Car)],[name+" bike",range(Bike)]])} />;
 }
 
 const SECTIONS = [
@@ -46,7 +46,7 @@ const SECTIONS = [
       <li>Drive the vehicle yourself. It must be the private vehicle whose registration certificate we approved. Taxis, rented vehicles and commercial fleets are not allowed.</li>
       <li>Hold a valid licence, registration, insurance and pollution certificate for every trip.</li>
       <li>Check that your insurance covers you when passengers share the cost, and that sharing rides this way is allowed where you drive. Some states restrict it, especially for bikes.</li>
-      <li>Offer only trips you are making anyway, and no more than four a day. City rides can be up to {CITY_LIMIT} km.</li>
+      <li>Offer only trips you are making anyway, and no more than four a day. Commutes can be up to {CITY_LIMIT} km by road with up to 1 km of walking at each end. Metro prices apply when both ends of the host route are in the same metro zone. Other short routes use Regional prices. Longer routes use Intercity prices.</li>
       <li>Never drive after drinking, after taking drugs or medicine that affects you, or when too tired. Follow traffic rules and don’t use a phone in your hand.</li>
       <li>Carry no more people than the vehicle has seat belts, or one passenger on a bike.</li>
       <li>Pick up and drop off only where it is safe and legal to stop.</li>

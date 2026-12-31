@@ -87,7 +87,7 @@ export default function HostDetails({ ride, requests, view, photos, reductions, 
     mutationFn: () => makeReturn({ data: { ride_id: ride.id } }),
     onSuccess: (res) => {
       if (res.ok) { toast.success("Return ride created. Riders can see it now."); cache.invalidateQueries({ queryKey: ["my-trips"] }); }
-      else if (res.reason === "city_limit") toast.error("The return is over 65 km. Offer it as Intercity.");
+      else if (res.reason === "city_limit") toast.error("The return is over 75 km. Offer it as Intercity.");
       else if (res.reason === "no_route") toast.error("Could not check the return distance. Try again.");
       else toast.error("Could not create the return ride.");
     },

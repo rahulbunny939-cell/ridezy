@@ -25,7 +25,7 @@ const capital = (text) => text[0].toUpperCase() + text.slice(1);
 export const DayName = (value) => capital(dayName(value));
 
 const place = (label) => shortLocation(label).split(',')[0];
-const trip = (t) => [`${place(t.from)} to ${place(t.to)}`, dayName(t.date)].join(', ') + (t.time ? ` at ${clock(t.time)}` : '');
+const trip = (t, now) => [`${place(t.from)} to ${place(t.to)}`, dayName(t.date, now)].join(', ') + (t.time ? ` at ${clock(t.time)}` : '');
 const phoneOf = (person) => (person?.phone ? { phone: person.phone } : 'Not added');
 const TOPICS = { ride_issue: 'Ride', payment: 'Payment', verification: 'Verification', safety: 'Safety', feedback: 'Feedback' };
 export const PAPERS = (s) => (!s ? 'Old photos' : s.tier === 3 ? 'Licence and vehicle' : s.kind);
@@ -36,7 +36,7 @@ const spacedPlate = (plate) => plate?.replace(/^([A-Z]{2})(\d{1,2})([A-Z]*)(\d+)
 export function jobView(j, now = new Date()) {
   const name = j.person?.name || 'Former member', who = firstName(j.person), since = capital(dayTime(j.since, now));
   if (j.kind === 'safety') return { filter: 'safety', title: name, line: 'Safety report', heading: `${name} was reported`, sub: `By ${j.by?.name || 'someone who left'}, ${dayTime(j.since, now)}`, quote: j.text || 'They didn’t say what happened.', facts: [
-    j.trip && ['Trip', capital(trip(j.trip))],
+    j.trip && ['Trip', capital(trip(j.trip, now))],
     j.by && [`${firstName(j.by)}'s phone`, phoneOf(j.by)],
     j.person && [`${who}'s phone`, phoneOf(j.person)],
     j.blocked && ['Blocked', `${firstName(j.by)} has blocked ${who}`],
@@ -48,7 +48,7 @@ export function jobView(j, now = new Date()) {
     j.person && ['Rides', rides(j.person)], j.person && [`${who}'s phone`, phoneOf(j.person)]].filter(Boolean) };
   if (j.kind === 'pay') return { filter: 'pay', title: `₹${j.amount} not received`, line: [j.host, j.passenger].map((p) => p?.name || 'Former member').join(' and '), heading: `₹${j.amount} not received`,
     sub: `${j.host?.name || 'The host'} reported this ${dayTime(j.since, now)}`, facts: [
-      ['Trip', capital(trip(j.trip))],
+      ['Trip', capital(trip(j.trip, now))],
       ['Host', j.host ? { name: j.host.name, phone: j.host.phone } : 'Former member'],
       ['Passenger', j.passenger ? { name: j.passenger.name, phone: j.passenger.phone } : 'Former member'],
       [`${j.passenger ? firstName(j.passenger) : 'Passenger'} says`, j.said ? `Paid ${j.method === 'cash' ? 'in cash' : 'by UPI'}, ${dayTime(j.said, now)}` : 'Nothing yet'],

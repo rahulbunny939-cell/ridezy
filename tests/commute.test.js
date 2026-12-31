@@ -6,23 +6,23 @@ import {segmentQuote} from '../src/lib/ride-segments.js';
 const stops=commuteStops({geometry:[[78,17],[78.04,17],[78.04,17.04]],metres:8000},'A','D');
 const ride={auto_commute:true,trip_type:'commute',status:'active',date:'2099-01-01',departure_time:'09:00',
   seats_total:1,price_per_seat:40,route_stops:stops};
-const route=async points=>(a,b)=>points[a].metres===points[b].metres?800:801;
+const route=async points=>(a,b)=>points[a].metres===points[b].metres?1000:1001;
 
-test('on-route points follow bends, partial fare excludes both 800 m walks',async()=>{
+test('on-route points follow bends, partial fare excludes both 1000 m walks',async()=>{
   const [result]=await matchCommutes([ride],stops[40],stops[120],route);
   assert.equal(stops[40].lat,17);
   assert.equal(stops[120].lng,78.04);
   assert.equal(result.match.price,20);
-  assert.equal(result.match.walkIn,800);
-  assert.equal(result.match.walkOut,800);
+  assert.equal(result.match.walkIn,1000);
+  assert.equal(result.match.walkOut,1000);
   assert.equal(result.match.metres,4000);
   assert.equal(publicRoute(result).route_stops,undefined);
 });
 
-test('reject reverse travel, 801 m at either end, past departures and intercity',async()=>{
+test('reject reverse travel, 1001 m at either end, past departures and intercity',async()=>{
   for(const over of [0,1]){
     assert.deepEqual(await matchCommutes([ride],stops[40],stops[120],async()=> (a,b)=>
-      (over===0?a===0:b===1)?801:0),[]);
+      (over===0?a===0:b===1)?1001:0),[]);
   }
   assert.deepEqual(await matchCommutes([ride],stops[120],stops[40],route),[]);
   assert.deepEqual(await matchCommutes([{...ride,date:'2001-01-01'},{...ride,trip_type:'intercity'}],stops[0],stops[160],route),[]);
@@ -39,7 +39,7 @@ test('a passenger can board at the exact exit of a previous passenger',async()=>
 });
 
 test('network routing counts both snap gaps, rejects disconnected walks',async t=>{
-  let gap=10,d=780;
+  let gap=10,d=980;
   t.mock.method(globalThis,'fetch',async()=>({ok:true,json:async()=>({
     code:'Ok',sources:stops.map(()=>({distance:gap})),destinations:stops.map(()=>({distance:gap})),
     distances:stops.map(()=>stops.map(()=>d))

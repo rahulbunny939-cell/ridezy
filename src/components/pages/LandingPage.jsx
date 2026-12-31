@@ -27,7 +27,7 @@ import '@/home.css';
 const ONLY={bike:'Bike rides only',women:'Women-only rides'};
 
 const TRIP=[
-  ['8:31','Walk to the pickup','It\u2019s 800\u00a0m away at most.'],
+  ['8:31','Walk to the pickup','It\u2019s 1\u00a0km away at most.'],
   ['8:38','Watch your driver arrive','A live map shows them on the way.'],
   ['8:45','Ride together','Chat in the app if anything changes.'],
   ['9:20','Pay the driver','UPI or cash, straight to them.']
@@ -163,12 +163,16 @@ export default function LandingPage(){
   const results=useMutation({mutationFn: data => find({data})});
   const found=useRef(null);
   useEffect(()=>{if(results.isSuccess)found.current?.scrollIntoView({block:'nearest'})},[results.data,results.isSuccess]);
-  const rates=useRates();
+  const [category,setCategory]=useState("Metro");
+  const tables=useRates();
+  const rates=tables[category];
+  const [low,high]=category==="Intercity" ? [CITY_LIMIT+1,1000] : [2,CITY_LIMIT];
   const rate=rates[vehicle];
-  const price=pricingFields(km,rate.initial,1,vehicle,rates).price_per_seat;
+  const estimate=pricingFields(km,rate.initial,1,vehicle,rates);
+  const price=estimate.price_per_seat;
   const shared=seats.filter(Boolean).length;
   const back=shared ? pricingFields(km,rates.Car.initial,shared,'Car',rates).ride_total : 0;
-  const filled=(km-2)/(CITY_LIMIT-2)*100;
+  const filled=(km-low)/(high-low)*100;
   function submit(e){
     e.preventDefault();
     if (!from.trim() || !to.trim()) return;
@@ -235,7 +239,7 @@ export default function LandingPage(){
         </picture>
       </section>
       {!driving && <div ref={found} aria-live="polite" className="rz-wrap hm-results">
-        {mode==='commute' && (from || to) && (!origin || !destination) && <p>Select both locations from suggestions to find pickups within an 800&nbsp;m walk.</p>}
+        {mode==='commute' && (from || to) && (!origin || !destination) && <p>Select both locations from suggestions to find pickups within a 1&nbsp;km walk.</p>}
         {results.isPending && <p>Finding rides...</p>}
         {results.isError && <p>{results.error?.message===TOO_MANY ? TOO_MANY : 'Couldn\u2019t load rides. Please search again.'}</p>}
         {results.isSuccess && <>
@@ -258,14 +262,16 @@ export default function LandingPage(){
         <div className="hm-rail" aria-hidden="true"><span><ChevronDown size={24} strokeWidth={3.5}/></span></div>
         <section id="fare" className="hm-fare">
           <h2 className="hm-stop">What would your trip cost?</h2>
+          <Segments label="Pricing category" value={category} onChange={name=>{setCategory(name);setKm(name==="Intercity"?268:20)}} options={Object.keys(tables).map(name=>[name,name])}/>
+          <p>Up to {CITY_LIMIT} km, both ends must be in the same metro zone for Metro rates. Other commutes use Regional rates. Longer routes use Intercity rates.</p>
           <div className="hm-price">
             <p aria-live="polite"><strong>&#8377;{price}</strong> <span>a seat for {km} km</span></p>
             <Segments label="Vehicle" value={vehicle} onChange={setVehicle} className="shrink-0" options={Object.keys(rates).map(name=>[name,name])}/>
           </div>
-          <input type="range" min={2} max={CITY_LIMIT} value={km} aria-label="Trip distance in kilometres" onChange={e=>setKm(Number(e.target.value))}
+          <input type="range" min={low} max={high} value={km} aria-label="Trip distance in kilometres" onChange={e=>setKm(Number(e.target.value))}
             style={{background:`linear-gradient(90deg,#00835e ${filled}%,var(--rule) ${filled}%)`}}/>
-          <div className="hm-scale"><span>2 km</span><span>Drag to your distance</span><span>{CITY_LIMIT} km</span></div>
-          <p>Worked out at {rupees(rate.initial)} per km, where {vehicle.toLowerCase()} fares start by default. Drivers can set {rupees(rate.min)} to {rupees(rate.max)} per km, and you see the exact fare before you ask for a seat.</p>
+          <div className="hm-scale"><span>{low} km</span><span>Drag to your distance</span><span>{high} km</span></div>
+          <p>Min {rupees(estimate.minimum_fare)} &middot; Recommended {rupees(price)} &middot; Max {rupees(estimate.maximum_fare)} per seat. The suggested rate is {rupees(rate.initial)}/km.</p>
         </section>
 
         <section id="trip" className="hm-trip hm-wide">

@@ -1,3 +1,4 @@
+import { priceCategory } from './pricing-zone.js';
 import {commuteStops} from './commute.server.js';
 import { eligibleHost } from './trust';
 import { checked } from "./supabase";
@@ -6,7 +7,7 @@ import { leaveTrips } from "./leave-trips.server";
 import { withinLimit } from "./rate-limit.server";
 import { notify, notifyMatchingAlerts, notifyStaff } from './ride-events.server';
 import { orderedStops } from "./ride-segments.js";
-import { rateNow, pricingFields } from "./ride-pricing.js";
+import { repeatPrice } from "./ride-pricing.js";
 import { currentRates } from "./prices.server";
 import { verifyRoute } from "./road-routes.server.js";
 import { createServerFn } from "@tanstack/react-start";
@@ -159,8 +160,9 @@ export const createReturnRide = createServerFn({ method: "POST" })
     }, ride.trip_type);
     if (check?.reason) return { ok: false, reason: check.reason };
 
-    const rates = await currentRates(db);
-    const pricing = pricingFields(check.distance, rateNow(ride.rate_per_km, ride.vehicle_type, rates), ride.seats_total, ride.vehicle_type, rates);
+    const category = priceCategory(ride, check.distance);
+    const rates = (await currentRates(db))[category];
+    const pricing = repeatPrice(check.distance, ride.rate_per_km, ride.seats_total, ride.vehicle_type, rates);
     if (!pricing) return { ok: false, reason: "no_route" };
     const auto=ride.trip_type==='commute';
     const stops = auto ? commuteStops(check,ride.to_location,ride.from_location) : ride.route_stops && orderedStops({ geometry:check.geometry, distance_m:check.metres },
@@ -194,6 +196,7 @@ export const createReturnRide = createServerFn({ method: "POST" })
       seats_available: ride.seats_total,
       available_seats: ride.seats_total,
       ...pricing,
+      pricing_category: category,
       ...(stops && { route_stops:stops }),
       ...(auto && {auto_commute:true,commute_path:check.geometry}),
       route_landmarks: auto ? "" : stops ? stops.slice(1,-1).map(p=>p.label).join(", ") : reversedLandmarks,

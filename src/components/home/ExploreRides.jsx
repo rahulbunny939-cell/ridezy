@@ -2,9 +2,9 @@ import { useRates } from "@/hooks/use-rates";
 
 // Four ways to ride. Picking one sets up the search above it.
 export default function ExploreRides({ onPick }) {
-  const { Bike } = useRates();
+  const { Bike } = useRates().Regional;
   const ways = [
-    ["commute", "Daily commute", "Pickups within an 800\u00a0m walk", { mode: "commute" }],
+    ["commute", "Daily commute", "Walk up to 1 km at each end", { mode: "commute" }],
     ["intercity", "Intercity", "Share the drive to another city", { mode: "intercity" }],
     ["bike", "Bike rides", `One seat, from \u20b9${Bike.min} per km`, { only: "bike" }],
     ["women", "Women-only rides", "Only verified women can join", { only: "women" }],

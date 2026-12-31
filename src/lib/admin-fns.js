@@ -182,16 +182,19 @@ export const setRole = createServerFn({ method: 'POST' }).middleware([requireUse
 
 // --- Manage -----------------------------------------------------------------
 const price = z.object({ min: z.number(), initial: z.number(), max: z.number() });
-export const setRates = createServerFn({ method: 'POST' }).middleware([requireUser]).validator(z.object({ Car: price, Bike: price }))
+export const setRates = createServerFn({ method: 'POST' }).middleware([requireUser]).validator(z.object({ category: z.enum(["Metro","Regional","Intercity"]).default("Metro"), Car: price, Bike: price }))
 .handler(async ({ data, context }) => {
   if (!admin(context)) return DENIED;
-  const problem = ratesProblem(data);
+  const problem = ratesProblem(data,data.category);
   if (problem) return { ok: false, reason: problem };
   const { AppConfig } = context.db.entities, row = await pricesRow(context.db);
-  const changes = ratesDiff(await currentRates(context.db), withRates(data));
-  if (row) await AppConfig.update(row.id, { rates: data });
-  else await AppConfig.create({ key: 'prices', rates: data });
-  for (const [name, change] of changes) await context.log(`${name} price`, change);
+  const rates = await currentRates(context.db);
+  const next = withRates(data,data.category);
+  const changes = ratesDiff(rates[data.category], next);
+  rates[data.category] = next;
+  if (row) await AppConfig.update(row.id, { rates });
+  else await AppConfig.create({ key: 'prices', rates });
+  for (const [name, change] of changes) await context.log(`${data.category} ${name} price`, change);
   return { ok: true };
 });
 
